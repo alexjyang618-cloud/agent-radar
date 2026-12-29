@@ -28,7 +28,7 @@ export const WATER_NAMES: readonly WaterName[] = [
   { text: 'Hollin Race', x: 960, y: 372, size: 11, spread: 1, tilt: 24, bend: 0, from: 1 },
   { text: 'Loch Arrel', x: 262, y: 376, size: 11, spread: 1, tilt: -34, bend: 0, from: 0.9 },
   { text: 'Vane Channel', x: 1454, y: 634, size: 11, spread: 1, tilt: -32, bend: 0, from: 1 },
-  { text: 'Outer Isles', x: 1430, y: 988, size: 16, spread: 4, tilt: 0, bend: 0, from: 0 },
+  { text: 'Outer Isles', x: 1168, y: 984, size: 16, spread: 4, tilt: 0, bend: 0, from: 0 },
 ];
 
 /** The compass rose sits in open water. */

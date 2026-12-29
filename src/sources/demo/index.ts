@@ -142,9 +142,7 @@ function extra(scene: string, start: number, fly: (f: string, p: ProjectRef, fro
     }
   }
   if (scene === 'stop') {
-    // Quiet traffic only: any fuel reading would prove the limit had lifted.
-    for (const f of ['demo-main-0', 'demo-main-1', 'demo-main-2']) put(f, now, { kind: 'pulse' });
-    out.length = out.length - 3;
+    // Repeated, because the next fuel reading from any flight ends it.
     for (let i = 0; i < 400; i++) put('x-hold', now + 2000 + i * 100, { kind: 'fault', fault: 'rate_limit', until: now + 3_600_000 });
   }
   if (scene === 'busy') {

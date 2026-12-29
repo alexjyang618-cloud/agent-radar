@@ -59,3 +59,24 @@ so closing Agent Radar cannot slow or break an agent.
 
 B612 and B612 Mono (SIL Open Font License) are copied into
 `src/ui/design/fonts` so the app never fetches them.
+
+## Aircraft respond 1.2 seconds after the event
+
+A flight changes course 1.2 seconds after the event that caused it, and flies
+a new course for at least 1.5 seconds. Events reach the window a little after
+they happen, so without the delay an aircraft would jump when one arrived.
+With it, live and replay agree exactly as long as events arrive within that
+time. Bursts of tool calls become one turn. Status words and colours do not
+wait.
+
+## Data blocks remember their side at fixed marks in time
+
+Blocks need memory so they do not flicker between sides, and a frame may not
+depend on the frame before it. The layout is worked out at half-second marks
+of flight time, each from the one before, starting from a fixed earlier mark.
+
+## An airport's site is permanent
+
+Sites are chosen by a hash of the airport's id and saved, live and demo apart.
+Projects fill 24 main sites, then 16 spare ones, then stand beside another
+airport.

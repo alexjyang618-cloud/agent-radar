@@ -68,7 +68,7 @@ export function traceAircraft(ctx: Canvas2D, shape: Shape, x: number, y: number,
   const c = Math.cos(heading) * length;
   const s = Math.sin(heading) * length;
   const squeeze = Math.cos(bank);
-  const lean = Math.sin(bank) * 0.2;
+  const lean = Math.sin(bank) * 0.11;
   // The fuselage is round, so only what is outside it foreshortens.
   const widthOf = (w: number, k: number) => (w <= 0.07 ? w : 0.07 + (w - 0.07) * k);
   const right = squeeze - lean;

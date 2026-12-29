@@ -624,6 +624,17 @@ export function groundStopAt(h: History, t: number): WorldView['groundStop'] {
   return null;
 }
 
+/** The latest moment at or before `t` that a ground stop was in force, or 0. */
+function groundStopCoveredUntil(h: History, t: number): number {
+  for (let i = h.groundStops.length - 1; i >= 0; i--) {
+    const g = h.groundStops[i]!;
+    if (g.t0 > t) continue;
+    const end = g.t1 ?? g.until ?? g.t0 + TUNING.groundStopMaxMs;
+    return Math.min(t, end);
+  }
+  return 0;
+}
+
 function runningAt(rec: FlightRecord, t: number): FlightView['running'] {
   const out: FlightView['running'] = [];
   // Work items are in start order. Recent ones are near the end.
@@ -665,7 +676,8 @@ export function flightAt(h: History, rec: FlightRecord, t: number): FlightView |
   let statusSince = entry.t;
   if (entry.status === 'airborne') {
     // A parent waiting on its subagents is not silent: its children speak for it.
-    const heard = Math.max(lastHeardAt, childHeardAt);
+    // Nor is anyone silent during a rate limit: nothing can speak until it lifts.
+    const heard = Math.max(lastHeardAt, childHeardAt, groundStopCoveredUntil(h, t));
     const limit = running.length > 0 ? TUNING.lostAfterBusyMs : TUNING.lostAfterQuietMs;
     if (t - heard > limit) {
       status = 'lost';

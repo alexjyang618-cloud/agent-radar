@@ -385,6 +385,23 @@ describe('the world', () => {
     expect(worldAt(h, s(101)).groundStop).toBeNull();
   });
 
+  it('a flight silenced by a rate limit is not lost contact', () => {
+    const quiet = TUNING.lostAfterQuietMs / 1000;
+    const events: RadarEvent[] = [
+      open('a', 0),
+      prompt('a', 1),
+      open('b', 0),
+      prompt('b', 1),
+      { ...base('b', 10), kind: 'fault', fault: 'rate_limit' },
+      { ...base('b', quiet + 120), kind: 'fuel', used: 10, window: 100, windowGuess: false },
+    ];
+    // Well past the silence limit, but the whole map is stopped.
+    expect(viewOf(events, 'a', quiet + 100).status).toBe('airborne');
+    // The stop has lifted; silence is counted from then.
+    expect(viewOf(events, 'a', quiet + 130).status).toBe('airborne');
+    expect(viewOf(events, 'a', quiet + 120 + quiet + 5).status).toBe('lost');
+  });
+
   it('answers for any past moment from the same history', () => {
     const events: RadarEvent[] = [
       open('a', 0),

@@ -35,8 +35,46 @@ type Listener = (message: EngineMessage) => void;
 
 /** Events older than this are not loaded on start. Replay can ask for more. */
 const DEFAULT_LOOKBACK_MS = 24 * 60 * 60 * 1000;
-/** Hard cap on events held in memory, oldest dropped first. */
-const MAX_EVENTS = 400_000;
+/** Events held in memory. Past this, the longest-finished flights are let go. */
+const MAX_EVENTS = 600_000;
+
+/**
+ * Drop whole flights, least recently heard first, until at most `target`
+ * events remain. A flight heard from in the last ten minutes is always kept,
+ * and so is the parent of any flight that is kept.
+ */
+export function pruneFlights(events: RadarEvent[], target: number, now = Date.now()): RadarEvent[] {
+  const last = new Map<string, number>();
+  const count = new Map<string, number>();
+  const parent = new Map<string, string>();
+  for (const e of events) {
+    if (e.t > (last.get(e.flight) ?? 0)) last.set(e.flight, e.t);
+    count.set(e.flight, (count.get(e.flight) ?? 0) + 1);
+    if (e.kind === 'open' && e.parent) parent.set(e.flight, e.parent);
+  }
+  // A family is heard from whenever any member is.
+  const rootOf = (flight: string): string => {
+    let f = flight;
+    for (let i = 0; i < 8 && parent.has(f); i++) f = parent.get(f)!;
+    return f;
+  };
+  const familyLast = new Map<string, number>();
+  const familyCount = new Map<string, number>();
+  for (const [flight, t] of last) {
+    const root = rootOf(flight);
+    if (t > (familyLast.get(root) ?? 0)) familyLast.set(root, t);
+    familyCount.set(root, (familyCount.get(root) ?? 0) + (count.get(flight) ?? 0));
+  }
+  const drop = new Set<string>();
+  let remaining = events.length;
+  const oldestFirst = [...familyLast].sort((a, b) => a[1] - b[1]);
+  for (const [root, t] of oldestFirst) {
+    if (remaining <= target || now - t < 10 * 60_000) break;
+    drop.add(root);
+    remaining -= familyCount.get(root) ?? 0;
+  }
+  return drop.size === 0 ? events : events.filter((e) => !drop.has(rootOf(e.flight)));
+}
 
 export class Engine {
   private mode: EngineMode;
@@ -179,8 +217,7 @@ export class Engine {
     if (generation !== this.generation) return;
 
     backlog.sort((a, b) => a.t - b.t);
-    if (backlog.length > MAX_EVENTS) backlog.splice(0, backlog.length - MAX_EVENTS);
-    this.events = backlog;
+    this.events = backlog.length > MAX_EVENTS ? pruneFlights(backlog, Math.floor(MAX_EVENTS * 0.75)) : backlog;
     live = true;
     this.loading = false;
     this.broadcast({ type: 'reset', mode: this.mode, events: this.events.slice(), status: this.status() });
@@ -188,7 +225,14 @@ export class Engine {
 
   private append(events: RadarEvent[]): void {
     for (const e of events) this.events.push(e);
-    if (this.events.length > MAX_EVENTS) this.events.splice(0, this.events.length - MAX_EVENTS);
+    if (this.events.length > MAX_EVENTS) {
+      // Memory is bounded by letting whole flights go, oldest first, never by
+      // cutting a flight's history in half. Everyone listening starts again
+      // from what is left, so the window sheds the same flights.
+      this.events = pruneFlights(this.events, Math.floor(MAX_EVENTS * 0.75));
+      this.broadcast({ type: 'reset', mode: this.mode, events: this.events.slice(), status: this.status() });
+      return;
+    }
     this.broadcast({ type: 'events', events });
   }
 

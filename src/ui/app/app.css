@@ -120,6 +120,19 @@
   justify-content: flex-end;
 }
 
+/* Replay: the clock turns ivory with ink on it, as it does in the timeline. */
+.titlebar-clock[data-replay='true'] {
+  padding: 0 var(--s-3);
+  background: var(--ivory-0);
+  color: var(--ink-0);
+}
+
+.titlebar-replay {
+  margin-right: var(--s-3);
+  font-size: var(--t-12);
+  font-weight: 700;
+}
+
 /* --------------------------------------------------------- placeholders -- */
 
 .placeholder {

@@ -8,6 +8,7 @@
 
 import type { Place, ProjectRef, RadarEvent } from '../../core/events';
 import type { SourceAdapter, SourceSink, SourceStartOptions } from '../types';
+import { backfill } from './backfill';
 
 const PROJECTS: ProjectRef[] = [
   { key: 'demo-1', name: 'harbour-lights' },
@@ -179,7 +180,7 @@ export function createDemoAdapter(): SourceAdapter {
 
   return {
     id: 'demo',
-    async start(sink: SourceSink, _options: SourceStartOptions): Promise<void> {
+    async start(sink: SourceSink, options: SourceStartOptions): Promise<void> {
       stopped = false;
       // Start a little in the past so the sky is not empty on launch.
       const queue = process.env.RADAR_DEMO_EMPTY ? [] : script(Date.now() - 45_000);
@@ -187,6 +188,7 @@ export function createDemoAdapter(): SourceAdapter {
       const past = queue.filter((e) => e.t <= now);
       let next = past.length;
       sink.status({ id: 'demo', state: 'ok' });
+      sink.emit(backfill(options.since, now - 45_000, PROJECTS));
       sink.emit(past);
       timer = setInterval(() => {
         if (stopped) return;

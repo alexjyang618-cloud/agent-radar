@@ -72,3 +72,22 @@ pointer is moving over the board; holding and failed flights are on every page. 
 than three calm subagents become one line. Live destinations stay up for at
 least five seconds so a busy agent does not make the board chatter; status and
 remarks never wait, and replay is exact.
+
+## Replay is marked by inverting the clock
+
+Amber and red already mean something, so replay is shown by turning the clock
+ivory with ink on it, in the timeline and the title bar, with the word REPLAY.
+The control that ends it says "Now", not "Live", because Live and Demo in the
+title bar choose the data.
+
+## The timeline counts from flight stretches, not events
+
+Each flight is reduced to a cached list of status stretches that must agree
+with `flightAt` (tested at random times). Counting those keeps a day of
+400,000 events within a frame.
+
+## Clips are laid out at 1280 by 720 and drawn at 1.5 times
+
+The file is 1920 by 1080 but its type is half as large again as on screen, so
+it can be read in a feed. Camera moves are planned over the whole clip and
+smoothed in both directions. With no flight followed the framing holds still.

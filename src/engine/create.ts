@@ -3,6 +3,9 @@
  * by the browser dev server, so both run exactly the same pipeline.
  */
 
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type { EngineMode } from '../core/events';
 import { createClaudeCodeAdapter } from '../sources/claude-code';
 import { createDemoAdapter } from '../sources/demo';
@@ -15,12 +18,30 @@ export interface CreateEngineOptions {
   claudeDir?: string;
 }
 
+/** Claude Code's config folder: the given one, CLAUDE_CONFIG_DIR, or `~/.claude`. */
+export function resolveClaudeDir(given?: string): string {
+  return given ?? process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude');
+}
+
+/**
+ * Live, unless Claude Code has never run on this machine. Then there would be
+ * nothing to see, so the app opens on the demo day, which is labelled as one.
+ */
+function defaultMode(claudeDir: string): EngineMode {
+  try {
+    return fs.statSync(path.join(claudeDir, 'projects')).isDirectory() ? 'live' : 'demo';
+  } catch {
+    return 'demo';
+  }
+}
+
 export function createEngine(options: CreateEngineOptions): Engine {
+  const claudeDir = resolveClaudeDir(options.claudeDir);
   return new Engine({
     dataDir: options.dataDir,
     appVersion: options.appVersion,
-    initialMode: options.initialMode,
+    initialMode: options.initialMode ?? defaultMode(claudeDir),
     adapters: (mode) =>
-      mode === 'demo' ? [createDemoAdapter()] : [createClaudeCodeAdapter({ claudeDir: options.claudeDir })],
+      mode === 'demo' ? [createDemoAdapter()] : [createClaudeCodeAdapter({ claudeDir })],
   });
 }

@@ -5,6 +5,7 @@ import { FlightRail } from '../board/FlightRail';
 import { MapView } from '../map/MapView';
 import { Timeline } from '../replay/Timeline';
 import { chrome } from './bridge';
+import { StageNotice } from './StageNotice';
 import { useStore } from './store';
 import { TitleBar } from './TitleBar';
 
@@ -43,6 +44,7 @@ export function App() {
         ) : (
           <BoardView />
         )}
+        <StageNotice />
       </main>
       <Timeline />
     </div>

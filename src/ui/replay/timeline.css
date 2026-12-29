@@ -176,7 +176,7 @@
 
 .tl-message {
   position: absolute;
-  left: 0;
+  left: var(--s-2);
   top: 12px;
   padding-right: var(--s-2);
   background: var(--ink-0);

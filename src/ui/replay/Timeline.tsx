@@ -137,7 +137,7 @@ export function Timeline() {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.altKey || e.metaKey) return;
       const target = e.target;
-      if (target instanceof HTMLInputElement && target.type !== 'checkbox' && target.type !== 'radio') return;
+      if (target instanceof HTMLInputElement) return;
       const step = e.shiftKey ? BIG_STEP_MS : STEP_MS;
       switch (e.key) {
         case ' ':

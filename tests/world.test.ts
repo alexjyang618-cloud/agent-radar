@@ -219,6 +219,42 @@ describe('flight states', () => {
   });
 });
 
+describe('precise reports', () => {
+  it('a reported window size replaces an assumed one', () => {
+    const events: RadarEvent[] = [
+      open('a', 0),
+      prompt('a', 1),
+      { ...base('a', 5), kind: 'fuel', used: 100_000, window: 200_000, windowGuess: true },
+      { ...base('a', 6), kind: 'window', window: 1_000_000 },
+    ];
+    // The report came a moment after the reading; the window did not change in between.
+    expect(viewOf(events, 'a', 5.5).fuel).toMatchObject({ window: 1_000_000, windowGuess: false, remaining: 0.9 });
+    expect(viewOf(events, 'a', 7).fuel).toMatchObject({ window: 1_000_000, windowGuess: false });
+  });
+
+  it('a second report of the same wait does not restart the clock', () => {
+    const events: RadarEvent[] = [
+      open('a', 0),
+      prompt('a', 1),
+      { ...base('a', 10), kind: 'hold', reason: 'permission', certainty: 'observed' },
+      { ...base('a', 16), kind: 'hold', reason: 'permission', certainty: 'observed' },
+    ];
+    expect(viewOf(events, 'a', 20).statusSince).toBe(s(10));
+  });
+
+  it('a certain report upgrades a guess without restarting the clock', () => {
+    const events: RadarEvent[] = [
+      open('a', 0),
+      prompt('a', 1),
+      { ...base('a', 10), kind: 'hold', reason: 'permission', certainty: 'inferred', id: 'w1' },
+      { ...base('a', 12), kind: 'hold', reason: 'permission', certainty: 'observed' },
+    ];
+    const v = viewOf(events, 'a', 20);
+    expect(v.hold?.certainty).toBe('observed');
+    expect(v.statusSince).toBe(s(10));
+  });
+});
+
 describe('callsigns and families', () => {
   it('gives subagents the parent number plus a letter, in launch order', () => {
     const h = buildHistory([

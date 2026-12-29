@@ -135,6 +135,15 @@ export interface FuelEvent extends Base {
   windowGuess: boolean;
 }
 
+/**
+ * The real size of the context window, when a source reports it. Fuel readings
+ * for this flight stop being marked as assumed.
+ */
+export interface WindowEvent extends Base {
+  kind: 'window';
+  window: number;
+}
+
 /** The context was compacted. Shown as refuelling. */
 export interface RefuelEvent extends Base {
   kind: 'refuel';
@@ -184,6 +193,7 @@ export type RadarEvent =
   | WorkEndEvent
   | PulseEvent
   | FuelEvent
+  | WindowEvent
   | RefuelEvent
   | HoldEvent
   | ResumeEvent
@@ -209,8 +219,6 @@ export interface SourceStatus {
   state: 'ok' | 'empty' | 'error';
   /** Plain sentence for the user when state is not 'ok'. No paths. */
   message?: string;
-  /** True when Claude Code hooks are installed and reporting (Precise mode). */
-  precise?: boolean;
 }
 
 export interface EngineStatus {
@@ -219,6 +227,10 @@ export interface EngineStatus {
   /** Earliest time the loaded events cover. */
   since: number;
   appVersion: string;
+  /** True when Claude Code hooks are installed (Precise mode). */
+  precise: boolean;
+  /** True while history is still being read. An empty sky is not yet "no flights". */
+  loading: boolean;
 }
 
 /** Requests from the window to the engine. */

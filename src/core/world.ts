@@ -117,6 +117,8 @@ export interface FlightRecord {
   work: WorkItem[];
   heard: number[];
   fuel: FuelReading[];
+  /** Reported context window sizes. When present they replace assumed ones. */
+  windows: Array<Stamped & { window: number }>;
   refuels: Array<Stamped & { before?: number; after?: number }>;
   failures: number[];
   model: Array<Stamped & { model: string }>;
@@ -375,6 +377,7 @@ function ensureFlight(h: History, e: RadarEvent): FlightRecord | undefined {
     work: [],
     heard: [],
     fuel: [],
+    windows: [],
     refuels: [],
     failures: [],
     model: [],
@@ -401,10 +404,25 @@ function ensureAirborne(rec: FlightRecord, t: number): void {
   }
 }
 
-function releaseHold(rec: FlightRecord, t: number, id?: string): void {
+/**
+ * End a hold. `id` is the call that was answered, when known. `byResult` is
+ * true when the evidence is a tool result rather than an explicit resume.
+ */
+function releaseHold(rec: FlightRecord, t: number, id?: string, byResult = false): void {
   const s = lastStatus(rec);
   if (s.status !== 'holding' || s.t > t) return;
-  if (id !== undefined && s.hold?.id !== undefined && s.hold.id !== id) return;
+  if (s.hold?.id !== undefined) {
+    // The hold names the blocked call. Only that call ends it.
+    if (id !== undefined && s.hold.id !== id) return;
+  } else if (byResult) {
+    // The hold does not say which call is blocked (hooks do not). A result
+    // ends it only once nothing asked for before the hold is still outstanding;
+    // otherwise a quick read finishing beside a blocked command would clear it.
+    for (let i = rec.work.length - 1; i >= 0 && i >= rec.work.length - 64; i--) {
+      const w = rec.work[i]!;
+      if (w.t1 === undefined && w.t0 <= s.t) return;
+    }
+  }
   setStatus(rec, { t, status: 'airborne' });
 }
 
@@ -461,7 +479,7 @@ export function applyEvent(h: History, e: RadarEvent): void {
       if (!e.ok && !e.denied) insertNumber(rec.failures, e.t);
       // A result coming back means the blocked call was answered. It does not
       // by itself relaunch a parked flight: late results trail in after landing.
-      releaseHold(rec, e.t, e.id);
+      releaseHold(rec, e.t, e.id, true);
       return;
     }
     case 'pulse': {
@@ -476,11 +494,24 @@ export function applyEvent(h: History, e: RadarEvent): void {
       endGroundStop(h, e.t);
       return;
     }
+    case 'window': {
+      if (e.window > 0) insertByTime(rec.windows, { t: e.t, window: e.window });
+      return;
+    }
     case 'refuel': {
       insertByTime(rec.refuels, { t: e.t, before: e.before, after: e.after });
       return;
     }
     case 'hold': {
+      const s = lastStatus(rec);
+      if (s.status === 'holding' && s.t <= e.t) {
+        // Already holding. A second report of the same wait does not restart
+        // the clock, but a certain report replaces a guess.
+        if (s.hold && s.hold.certainty === 'inferred' && e.certainty === 'observed') {
+          s.hold = { reason: e.reason, certainty: 'observed', id: s.hold.id ?? e.id };
+        }
+        return;
+      }
       ensureAirborne(rec, e.t);
       setStatus(rec, {
         t: e.t,
@@ -650,11 +681,16 @@ export function flightAt(h: History, rec: FlightRecord, t: number): FlightView |
   let fuel: FlightView['fuel'];
   if (fi >= 0) {
     const f = rec.fuel[fi]!;
+    // A reported window size beats an assumed one. Window sizes do not change
+    // within a session, so the nearest report is used even if it came later.
+    const wi = lastAt(rec.windows, t);
+    const reported = wi >= 0 ? rec.windows[wi] : rec.windows[0];
+    const window = reported && f.windowGuess ? Math.max(reported.window, 1) : f.window;
     fuel = {
       used: f.used,
-      window: f.window,
-      windowGuess: f.windowGuess,
-      remaining: Math.max(0, Math.min(1, 1 - f.used / f.window)),
+      window,
+      windowGuess: reported ? false : f.windowGuess,
+      remaining: Math.max(0, Math.min(1, 1 - f.used / window)),
     };
   }
 

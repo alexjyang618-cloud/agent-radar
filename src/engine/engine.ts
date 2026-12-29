@@ -49,6 +49,8 @@ export class Engine {
   private prefs: Record<string, unknown> | null = null;
   private prefsTimer: NodeJS.Timeout | null = null;
   private starting: Promise<void> = Promise.resolve();
+  private preciseInstalled = false;
+  private loading = true;
 
   constructor(private readonly options: EngineOptions) {
     this.mode = options.initialMode ?? 'live';
@@ -56,6 +58,7 @@ export class Engine {
   }
 
   async start(): Promise<void> {
+    await this.precise.state().catch(() => undefined);
     this.starting = this.restart();
     await this.starting;
   }
@@ -77,6 +80,8 @@ export class Engine {
       sources: [...this.sourceStatus.values()],
       since: this.since,
       appVersion: this.options.appVersion,
+      precise: this.preciseInstalled,
+      loading: this.loading,
     };
   }
 
@@ -105,13 +110,28 @@ export class Engine {
   }
 
   get precise(): NonNullable<EngineOptions['precise']> {
-    return (
-      this.options.precise ?? {
+    const controls = this.options.precise;
+    if (!controls) {
+      return {
         state: async () => ({ installed: false }),
         install: async () => ({ installed: false, message: 'Precise mode is not available in this build.' }),
         uninstall: async () => ({ installed: false }),
+      };
+    }
+    // Every answer also updates the status the window sees.
+    const track = async (result: Promise<PreciseState>): Promise<PreciseState> => {
+      const state = await result;
+      if (state.installed !== this.preciseInstalled) {
+        this.preciseInstalled = state.installed;
+        this.broadcast({ type: 'status', status: this.status() });
       }
-    );
+      return state;
+    };
+    return {
+      state: () => track(controls.state()),
+      install: () => track(controls.install()),
+      uninstall: () => track(controls.uninstall()),
+    };
   }
 
   // ------------------------------------------------------------ sources ----
@@ -122,7 +142,14 @@ export class Engine {
     this.adapters = [];
     this.events = [];
     this.sourceStatus.clear();
+    this.loading = true;
     this.broadcast({ type: 'reset', mode: this.mode, events: [], status: this.status() });
+
+    // History from every source is gathered first and merged by time, so a
+    // hold reported by a hook lands between the right two session-file events.
+    // Once history is in, events are passed on as they arrive.
+    const backlog: RadarEvent[] = [];
+    let live = false;
 
     const adapters = this.options.adapters(this.mode);
     this.adapters = adapters;
@@ -131,7 +158,8 @@ export class Engine {
         const sink: SourceSink = {
           emit: (events) => {
             if (generation !== this.generation || events.length === 0) return;
-            this.append(events);
+            if (live) this.append(events);
+            else for (const event of events) backlog.push(event);
           },
           status: (status) => {
             if (generation !== this.generation) return;
@@ -148,6 +176,14 @@ export class Engine {
         }
       }),
     );
+    if (generation !== this.generation) return;
+
+    backlog.sort((a, b) => a.t - b.t);
+    if (backlog.length > MAX_EVENTS) backlog.splice(0, backlog.length - MAX_EVENTS);
+    this.events = backlog;
+    live = true;
+    this.loading = false;
+    this.broadcast({ type: 'reset', mode: this.mode, events: this.events.slice(), status: this.status() });
   }
 
   private append(events: RadarEvent[]): void {

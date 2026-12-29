@@ -7,8 +7,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { EngineMode } from '../core/events';
-import { createClaudeCodeAdapter } from '../sources/claude-code';
+import { createClaudeCodeAdapter, flightKey, projectFromCwd } from '../sources/claude-code';
 import { createDemoAdapter } from '../sources/demo';
+import { createPreciseMode } from '../sources/hooks';
 import { Engine } from './engine';
 
 export interface CreateEngineOptions {
@@ -37,11 +38,19 @@ function defaultMode(claudeDir: string): EngineMode {
 
 export function createEngine(options: CreateEngineOptions): Engine {
   const claudeDir = resolveClaudeDir(options.claudeDir);
+  // Precise mode shares the reader's flight keys and project identity, so a
+  // hook notice lands on the same flight as the session file.
+  const precise = createPreciseMode({
+    dataDir: options.dataDir,
+    claudeDir,
+    identity: { flightKey, projectFromCwd: (cwd) => projectFromCwd(cwd) },
+  });
   return new Engine({
     dataDir: options.dataDir,
+    precise: precise.controls,
     appVersion: options.appVersion,
     initialMode: options.initialMode ?? defaultMode(claudeDir),
     adapters: (mode) =>
-      mode === 'demo' ? [createDemoAdapter()] : [createClaudeCodeAdapter({ claudeDir })],
+      mode === 'demo' ? [createDemoAdapter()] : [createClaudeCodeAdapter({ claudeDir }), precise.adapter],
   });
 }

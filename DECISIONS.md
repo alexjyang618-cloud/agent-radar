@@ -91,3 +91,17 @@ with `flightAt` (tested at random times). Counting those keeps a day of
 The file is 1920 by 1080 but its type is half as large again as on screen, so
 it can be read in a feed. Camera moves are planned over the whole clip and
 smoothed in both directions. With no flight followed the framing holds still.
+
+## A likely permission wait needs three kinds of evidence
+
+Session files never say "waiting for permission". The reader shows a likely
+wait only when the session's mode asks, the call is of a kind that always
+writes a start line, and it has been silent for 20 seconds with nothing ahead
+of it. That is late on purpose: a false amber is worse. When the result later
+shows a person answered, the past is corrected to a known wait.
+
+## A nested folder is its own airport
+
+A session started inside another project's folder is not folded into it. The
+path cannot say whether the outer folder is a repository or a folder of them.
+Its files go to the deepest known project that contains them.

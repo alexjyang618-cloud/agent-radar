@@ -155,3 +155,10 @@ of flight time, each from the one before, starting from a fixed earlier mark.
 Sites are chosen by a hash of the airport's id and saved, live and demo apart.
 Projects fill 24 main sites, then 16 spare ones, then stand beside another
 airport.
+
+## The demo is read by the real reader
+
+The demo day is written as made-up Claude Code lines and hook notices, then
+played through the same translators as live data as each moment comes. A fault
+in the reader or the flight states therefore shows in the demo too. Opening an
+earlier day in replay continues the same demo day rather than starting it again.

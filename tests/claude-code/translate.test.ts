@@ -329,6 +329,28 @@ describe('forked sessions', () => {
   });
 });
 
+describe('made-up fleets', () => {
+  it('launches from one response and collects results in the order they came home', () => {
+    const s = session().prompt();
+    const [slow, quick] = s.subagents([{ description: 'Slow' }, { description: 'Quick' }], 0.5);
+    slow!.wait(60).end();
+    quick!.wait(10).end();
+    s.collect().end();
+    const events = synthEvents([s]);
+    const launches = of(events, 'work').filter((e) => e.spawns);
+    expect(launches).toHaveLength(2);
+    expect(of(events, 'work-end').filter((e) => e.flight === s.flight).map((e) => e.id)).toEqual([launches[1]!.id, launches[0]!.id]);
+    expect(of(events, 'close').map((e) => e.flight)).toEqual([quick!.flight, slow!.flight]);
+    // One response is one fuel reading, however many calls it made.
+    expect(of(events, 'fuel').filter((e) => e.flight === s.flight)).toHaveLength(2);
+  });
+
+  it('opens a flight without a turn for a slash command', () => {
+    const events = synthEvents([session().slash('/clear')]);
+    expect(events.map((e) => e.kind)).toEqual(['open']);
+  });
+});
+
 describe('odd input', () => {
   it('skips what it does not know without throwing', () => {
     const s = session().prompt();

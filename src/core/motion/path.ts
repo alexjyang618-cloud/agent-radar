@@ -44,6 +44,8 @@ export const FLY = {
   radius: 24,
   /** Working speed, chart units a second. Turns are flown at this. */
   speed: 18,
+  /** Seconds to fly once round while waiting or working, whatever the radius. */
+  lap: 18,
   /** Fast aircraft turn wider so that they never turn quicker than this (rad/s). */
   turnRate: 0.85,
   /** Speeding up and slowing down on the straights. */
@@ -52,7 +54,7 @@ export const FLY = {
   /** Local hops and the sea crossing. */
   cruiseMin: 26,
   cruiseMax: 82,
-  /** A subagent far behind when its work ends hurries back at up to this. */
+  /** A subagent on its way back flies at up to this at first, and faster if time runs short. */
   chaseMax: 125,
   /** No path is ever flown faster than this, or turned quicker than `turnMax`. */
   speedMax: 98,
@@ -201,11 +203,49 @@ export class Builder {
     return this.done(-1);
   }
 
-  /** Circle for ever from here. */
-  circle(r: number, turn: Turn): Path {
+  /** An independent builder at the same point, to try something out. */
+  copy(): Builder {
+    const c = new Builder(this.at, this.v);
+    c.segments = this.segments.slice();
+    c.starts = this.starts.slice();
+    c.phases = this.phases.slice();
+    c.length = this.length;
+    c.time = this.time;
+    return c;
+  }
+
+  /** Seconds flown so far. */
+  get elapsed(): number {
+    return this.time;
+  }
+
+  /**
+   * Circle for ever from here, easing down to an unhurried lap. `due` gives the
+   * angle round the circle it ought to be at, once it is circling at that
+   * steady rate; it flies a little faster or slower for a while, whichever is
+   * sooner done, to get there.
+   */
+  circle(r: number, turn: Turn, due?: number): Path {
     const from = this.length;
-    this.phases.push({ t: this.time, s: from, v: this.v, a: 0 });
     const duration = this.time;
+    const steady = (r * TAU) / FLY.lap;
+    // From joining speed to the steady one.
+    const ease = 2;
+    this.phases.push({ t: this.time, s: from, v: this.v, a: (steady - this.v) / ease });
+    let t = this.time + ease;
+    let s = from + ((this.v + steady) / 2) * ease;
+    if (due !== undefined) {
+      const ahead = positive(due + (ease * steady) / r - (s - from) / r);
+      const gain = Math.min(36, Math.max(steady * 1.35, r * 0.75)) - steady;
+      const lose = steady * 0.45;
+      const sooner = ahead / gain < (TAU - ahead) / lose;
+      const v = sooner ? steady + gain : steady - lose;
+      const span = sooner ? (ahead * r) / gain : ((TAU - ahead) * r) / lose;
+      this.phases.push({ t, s, v, a: 0 });
+      t += span;
+      s += v * span;
+    }
+    this.phases.push({ t, s, v: steady, a: 0 });
     this.push(arcFrom(this.at, r, turn, TAU));
     return { ...this.done(from), duration };
   }
@@ -312,7 +352,7 @@ interface Option {
  * one to a fixed final pose. Fast aircraft either sweep a wide turn or slow
  * down first, whichever is shorter.
  */
-function approach(b: Builder, circle: (turn: Turn) => { x: number; y: number }, r2: number, finalHeading: number | null, slowTo: number): Turn {
+function approach(b: Builder, circle: (turn: Turn) => { x: number; y: number } | null, r2: number, finalHeading: number | null, slowTo: number): Turn {
   for (let tries = 0; ; tries++) {
     let best: Option | null = null;
     const brakeRoom = Math.max(0, (b.v ** 2 - FLY.speed ** 2) / (2 * FLY.brake));
@@ -326,6 +366,7 @@ function approach(b: Builder, circle: (turn: Turn) => { x: number; y: number }, 
       for (const turn1 of TURNS) {
         for (const turn2 of TURNS) {
           const c = circle(turn2);
+          if (!c) continue;
           const j = join(p, r1, turn1, c.x, c.y, r2, turn2);
           if (!j) continue;
           if ((v * v - slowTo * slowTo) / (2 * FLY.brake) > j.straight + 1e-6) continue;
@@ -347,11 +388,24 @@ function approach(b: Builder, circle: (turn: Turn) => { x: number; y: number }, 
   }
 }
 
-/** Fly to a point and circle it. */
-export function flyTo(b: Builder, target: { x: number; y: number }): Path {
+/** A place on a circle shared with others. */
+export interface Berth {
+  x: number;
+  y: number;
+  /** Radius of the circle. */
+  r: number;
+  /** Radians round the circle at time zero. Everyone on it flies clockwise. */
+  phase: number;
+}
+
+/** Fly to a circle and join it, settling into the berth. `t0` is when the path starts, epoch ms. */
+export function flyTo(b: Builder, to: Berth, t0: number): Path {
   rollOut(b);
-  const turn = approach(b, () => target, FLY.radius, null, FLY.speed);
-  return b.circle(FLY.radius, turn);
+  approach(b, (turn) => (turn === 1 ? to : null), to.r, null, FLY.speed);
+  const at = Math.atan2(b.at.y - to.y, b.at.x - to.x);
+  // Every circle takes the same time to fly, so a set of rings turns as one.
+  const due = to.phase + ((((t0 / 1000 + b.elapsed) % FLY.lap) / FLY.lap) * TAU);
+  return b.circle(to.r, 1, due - at);
 }
 
 /** Fly to a point and stop there. */
@@ -389,11 +443,12 @@ export function rollFromStand(b: Builder, offset: number, roll: number): Builder
   return b.line(roll, FLY.speed, FLY.speed);
 }
 
-/** Hold at the present position: slow down, then a racetrack to the right. */
-export function hold(b: Builder): Path {
+/** Hold: slow down, carry on `ahead` if asked, then a racetrack to one side. */
+export function hold(b: Builder, ahead: number, turn: Turn): Path {
   if (b.v > FLY.speed + 1e-6) b.line((b.v ** 2 - FLY.speed ** 2) / (2 * FLY.brake), FLY.speed, FLY.speed);
   else rollOut(b);
-  return b.racetrack(HOLD.straight, HOLD.radius, 1);
+  b.line(ahead, FLY.speed, FLY.speed);
+  return b.racetrack(HOLD.straight, HOLD.radius, turn);
 }
 
 export const HOLD = { straight: 46, radius: 17 } as const;
@@ -402,14 +457,8 @@ export const HOLD = { straight: 46, radius: 17 } as const;
 export function fanOut(b: Builder, turnBy: number, run: number): Path {
   rollOut(b);
   const turn: Turn = turnBy < 0 ? -1 : 1;
-  b.arc(Math.max(FLY.radius, b.v / FLY.turnRate), turn, Math.abs(turnBy));
-  b.line(run, 38, FLY.speed);
-  return b.circle(FLY.radius, turn);
-}
-
-/** Circle on the spot, continuing the present heading. */
-export function loiter(b: Builder, turn: Turn): Path {
-  if (b.v > FLY.speed + 1e-6) b.line((b.v ** 2 - FLY.speed ** 2) / (2 * FLY.brake), FLY.speed, FLY.speed);
-  else rollOut(b);
-  return b.circle(FLY.radius, turn);
+  // Small and light: escorts turn tighter than the flight they leave.
+  b.arc(Math.max(14, b.v / 1.3), turn, Math.abs(turnBy));
+  b.line(run, 46, FLY.speed);
+  return b.circle(16, turn);
 }

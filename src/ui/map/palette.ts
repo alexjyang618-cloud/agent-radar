@@ -35,9 +35,10 @@ export type TypeSize = 11 | 12 | 14 | 16 | 20;
 
 export const sans = (size: TypeSize, bold = false): string => `${bold ? 700 : 400} ${size}px "B612"`;
 export const italic = (size: TypeSize): string => `italic 400 ${size}px "B612"`;
-export const mono = (size: TypeSize, bold = false): string => `${bold ? 700 : 400} ${size}px "B612 Mono"`;
+/** The stack `--mono` names: the first face only supplies the colon, comma and full stop. */
+export const mono = (size: TypeSize, bold = false): string => `${bold ? 700 : 400} ${size}px "B612 Points", "B612 Mono", monospace`;
 
 /** Resolves once every face the canvas uses can be drawn. */
 export async function fontsReady(): Promise<void> {
-  await Promise.all([sans(12), sans(14, true), italic(12), mono(12), mono(12, true)].map((f) => document.fonts.load(f, 'RDR 0')));
+  await Promise.all([sans(12), sans(14, true), italic(12), mono(12), mono(12, true)].map((f) => document.fonts.load(f, 'RDR 0:.,')));
 }

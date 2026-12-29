@@ -1,12 +1,12 @@
 /** Airports, their waypoints and airways, and all of their labels. */
 
-import { ALTERNATES, CHART, geography, SITES, standAt, waypointAt, type Field } from '../../core/chart';
+import { ALTERNATES, geography, SITES, standAt, waypointAt, type Field } from '../../core/chart';
 import type { Naming } from '../../core/names';
 import type { Airport } from '../../core/world';
 import type { Canvas2D } from './api';
 import { Occupied, textWidth, type Box } from './labels';
 import { italic, mono, sans, type Palette } from './palette';
-import { symbolScale, type View } from './view';
+import { SHEET, symbolScale, type View } from './view';
 
 export interface FieldsInput {
   airports: readonly Airport[];
@@ -102,6 +102,19 @@ export function print(ctx: Canvas2D, v: View, c: Palette, text: string, x: numbe
 
 const extent = (a: Airport): number => (a.kind === 'web' ? 15 : a.kind === 'project' ? 10 : 8);
 
+/** Code and name again, over any aircraft that has strayed across them. */
+export function drawLabel(ctx: Canvas2D, v: View, c: Palette, l: AirportLabel): void {
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
+  ctx.font = CODE;
+  ctx.fillStyle = c.ivory1;
+  print(ctx, v, c, l.code, v.ox + l.codeBox.x, v.oy + l.codeBox.y + 12);
+  if (!l.nameBox) return;
+  ctx.font = NAME;
+  ctx.fillStyle = c.ivory1;
+  print(ctx, v, c, l.name, v.ox + l.nameBox.x, v.oy + l.nameBox.y + 11);
+}
+
 export function drawFields(ctx: Canvas2D, v: View, c: Palette, input: FieldsInput, taken: Occupied): void {
   const { naming, airports } = input;
   const k = symbolScale(v.zoom);
@@ -194,15 +207,9 @@ export function drawFields(ctx: Canvas2D, v: View, c: Palette, input: FieldsInpu
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
   for (const l of layoutAirportLabels(ctx, z, airports, input.field, naming)) {
-    ctx.font = CODE;
-    ctx.fillStyle = c.ivory1;
-    print(ctx, v, c, l.code, v.ox + l.codeBox.x, v.oy + l.codeBox.y + 12);
+    drawLabel(ctx, v, c, l);
     taken.add({ ...l.codeBox, x: v.ox + l.codeBox.x, y: v.oy + l.codeBox.y });
-    if (!l.nameBox) continue;
-    ctx.font = NAME;
-    ctx.fillStyle = c.ivory2;
-    print(ctx, v, c, l.name, v.ox + l.nameBox.x, v.oy + l.nameBox.y + 11);
-    taken.add({ ...l.nameBox, x: v.ox + l.nameBox.x, y: v.oy + l.nameBox.y });
+    if (l.nameBox) taken.add({ ...l.nameBox, x: v.ox + l.nameBox.x, y: v.oy + l.nameBox.y });
   }
   if (z >= 0.86) drawWaypointLabels(ctx, v, c, shown, naming, taken, k);
 }
@@ -265,13 +272,17 @@ export function layoutAirportLabels(ctx: Canvas2D, zoom: number, airports: reado
       { x: x + r * 0.8, y: y - r - 22, align: 0 },
       { x: x + r * 0.8, y: y + r * 0.6, align: 0 },
     ];
-    // At the right-hand edge of the sheet, names run inwards.
-    if (f.x > CHART.width - 150) [spots[0], spots[1]] = [spots[1]!, spots[0]!];
+    // Traffic and stands are planned round the side the field says.
+    if (f.side < 0) [spots[0], spots[1]] = [spots[1]!, spots[0]!];
     type Spot = (typeof spots)[number];
+    const onSheet = (s: Spot): boolean => {
+      const left = s.x + (cw - both) * s.align;
+      return left > SHEET.x0 * zoom + 4 && left + both < SHEET.x1 * zoom - 4 && s.y > SHEET.y0 * zoom && s.y + 30 < SHEET.y1 * zoom;
+    };
     const codeBox = (s: Spot): Box => ({ x: s.x, y: s.y, w: cw, h: 15 });
     const nameBox = (s: Spot): Box => ({ x: s.x + (cw - nw) * s.align, y: s.y + 16, w: nw, h: 14 });
-    const roomy = spots.find((s) => taken.free({ x: s.x + (cw - both) * s.align, y: s.y, w: both, h: 30 }, 2));
-    const spot = roomy ?? spots.find((s) => taken.free(codeBox(s), 1)) ?? spots[0]!;
+    const roomy = spots.find((s) => onSheet(s) && taken.free({ x: s.x + (cw - both) * s.align, y: s.y, w: both, h: 30 }, 2));
+    const spot = roomy ?? spots.find((s) => onSheet(s) && taken.free(codeBox(s), 1)) ?? spots.find(onSheet) ?? spots[0]!;
     taken.add(codeBox(spot));
     return { code, name, codeBox: codeBox(spot), nameBox: nameBox(spot) };
   });

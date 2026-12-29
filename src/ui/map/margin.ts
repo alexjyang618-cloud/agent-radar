@@ -1,7 +1,7 @@
-/** The paper edge: neatline, degree labels, title block, ground stop band. */
+/** The paper edge: neatline, degree labels, title, scale, ground stop band. */
 
 import { GRID } from '../../core/chart';
-import { clockTime } from '../../core/words';
+import { groundStopSentence } from '../../core/words';
 import type { WorldView } from '../../core/world';
 import type { Canvas2D } from './api';
 import { textWidth } from './labels';
@@ -19,23 +19,20 @@ function degrees(value: number, positive: string, negative: string): string {
   return m === 0 ? `${d}°${side}` : `${d}°${String(m).padStart(2, '0')}'`;
 }
 
-export function drawMargin(ctx: Canvas2D, v: View, c: Palette): void {
+export function drawMargin(ctx: Canvas2D, v: View, c: Palette, corner = 0): void {
   const { left, top, right, bottom } = v;
   if (right - left < 80 || bottom - top < 80) return;
   const l = Math.round(left);
   const t = Math.round(top);
   const r = Math.round(right);
   const b = Math.round(bottom);
-  const x0 = l - MARGIN;
-  const y0 = t - MARGIN;
-  const x1 = r + MARGIN;
-  const y1 = b + MARGIN;
 
+  // Bare paper all the way out, so no loose chart ever shows beside a moving panel.
   ctx.fillStyle = c.ink0;
-  ctx.fillRect(x0, y0, x1 - x0, MARGIN);
-  ctx.fillRect(x0, b, x1 - x0, MARGIN);
-  ctx.fillRect(x0, t, MARGIN, b - t);
-  ctx.fillRect(r, t, MARGIN, b - t);
+  ctx.fillRect(0, 0, v.width, t);
+  ctx.fillRect(0, b, v.width, v.height - b);
+  ctx.fillRect(0, t, l, b - t);
+  ctx.fillRect(r, t, v.width - r, b - t);
 
   const { step, tick } = graticule(v.zoom);
   const xOf = (lon: number) => v.ox + GRID.xOf(lon) * v.zoom;
@@ -79,7 +76,7 @@ export function drawMargin(ctx: Canvas2D, v: View, c: Palette): void {
     if (x > r - 24) break;
     if (x < l + 24) continue;
     const text = degrees(i * step, 'E', 'W');
-    ctx.fillText(text, x, t - gap + 0.5);
+    if (x > corner + 24) ctx.fillText(text, x, t - gap + 0.5);
     ctx.fillText(text, x, b + gap + 0.5);
   }
   for (let j = Math.ceil(GRID.latAt((b - v.oy) / v.zoom) / step); ; j++) {
@@ -97,11 +94,7 @@ export function drawMargin(ctx: Canvas2D, v: View, c: Palette): void {
   }
 }
 
-// ------------------------------------------------------------ title block --
-
-const TITLE = { width: 276, height: 104 } as const;
-/** On a small sheet only the scale is kept. */
-const TITLE_SMALL = { width: 212, height: 48 } as const;
+// ---------------------------------------------------------- title and scale --
 
 /** The largest round number of miles that fits. */
 function scaleMiles(zoom: number, room: number): number {
@@ -110,51 +103,44 @@ function scaleMiles(zoom: number, room: number): number {
   return best;
 }
 
+const TITLE = 'Varrow Coast and Outer Isles';
+const REMARK = 'Invented coast. Soundings in fathoms.';
+
+/** One line of print under the chart: its name on the left, its scale on the right. */
 export function drawTitle(ctx: Canvas2D, v: View, c: Palette, demo: boolean): void {
-  const roomy = v.right - v.left >= 900 && v.bottom - v.top >= 560;
-  if (!demo && (v.right - v.left < 480 || v.bottom - v.top < 300)) return;
-  const { width, height } = roomy ? TITLE : TITLE_SMALL;
-  const x = Math.round(v.right) - width;
-  const y = Math.round(v.bottom) - height;
-  ctx.fillStyle = c.ink1;
-  ctx.fillRect(x, y, width, height);
-  ctx.strokeStyle = c.line;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(x + 0.5, y + height);
-  ctx.lineTo(x + 0.5, y + 0.5);
-  ctx.lineTo(x + width, y + 0.5);
-  ctx.stroke();
-
+  const y = Math.round(v.bottom) + 34;
+  const small = mono(11);
+  ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-  if (roomy) {
-    ctx.fillStyle = c.ivory1;
-    ctx.font = sans(14, true);
-    ctx.fillText('Varrow Coast and Outer Isles', x + 16, y + 26);
-    ctx.font = sans(11);
-    ctx.fillStyle = c.ivory2;
-    ctx.fillText('Invented coast. Soundings in fathoms.', x + 16, y + 44);
-  }
-  if (demo) {
-    ctx.font = mono(11, true);
-    ctx.fillStyle = c.ivory0;
-    ctx.fillText('DEMO', x + width - 16 - textWidth(ctx, mono(11, true), 'DEMO'), y + height - 20);
-  }
 
-  const miles = scaleMiles(v.zoom, roomy ? 168 : 104);
-  const w = miles * GRID.mile * v.zoom;
-  const bx = x + 16;
-  const by = y + height - 38;
-  const parts = miles % 4 === 0 || miles % 10 === 0 ? (miles % 20 === 0 || miles % 4 === 0 ? 4 : 5) : miles === 5 ? 5 : miles;
-  ctx.strokeStyle = c.ivory2;
-  ctx.fillStyle = c.ivory2;
-  ctx.strokeRect(bx + 0.5, by + 0.5, Math.round(w), 4);
-  for (let i = 0; i < parts; i += 2) ctx.fillRect(bx + (w * i) / parts, by, w / parts, 5);
-  ctx.font = mono(11);
-  ctx.fillText('0', bx, by + 18);
+  const miles = scaleMiles(v.zoom, 132);
+  const w = Math.round(miles * GRID.mile * v.zoom);
   const label = `${miles} nm`;
-  ctx.fillText(label, bx + Math.max(20, w - textWidth(ctx, mono(11), String(miles)) / 2), by + 18);
+  let right = Math.round(v.right) - Math.ceil(textWidth(ctx, small, label));
+  ctx.font = small;
+  ctx.fillStyle = c.ivory2;
+  ctx.fillText(label, right, y + 0.5);
+  right -= 8 + w;
+  const parts = miles % 4 === 0 ? 4 : miles % 5 === 0 ? 5 : miles;
+  ctx.strokeStyle = c.ivory2;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(right + 0.5, y - 1.5, w - 1, 4);
+  for (let i = 0; i < parts; i += 2) ctx.fillRect(right + (w * i) / parts, y - 2, w / parts, 5);
+  right -= 8 + textWidth(ctx, small, '0');
+  ctx.fillText('0', right, y + 0.5);
+
+  let x = Math.round(v.left);
+  const put = (font: string, ink: string, text: string) => {
+    const tw = textWidth(ctx, font, text);
+    if (x + tw > right - 24) return;
+    ctx.font = font;
+    ctx.fillStyle = ink;
+    ctx.fillText(text, x, y + 0.5);
+    x += tw + 16;
+  };
+  if (demo) put(mono(11, true), c.ivory0, 'DEMO');
+  put(sans(12, true), c.ivory1, TITLE);
+  put(sans(11), c.ivory2, REMARK);
 }
 
 // ------------------------------------------------------------- ground stop --
@@ -162,8 +148,9 @@ export function drawTitle(ctx: Canvas2D, v: View, c: Palette, demo: boolean): vo
 export const BAND = 32;
 
 export function drawGroundStop(ctx: Canvas2D, v: View, c: Palette, stop: NonNullable<WorldView['groundStop']>): void {
+  // In the paper above the chart, which has moved down to make room.
   const x = Math.round(v.left);
-  const y = Math.round(v.top);
+  const y = Math.round(v.top) - MARGIN - BAND;
   const w = Math.round(v.right) - x;
   ctx.fillStyle = c.ink1;
   ctx.fillRect(x, y, w, BAND);
@@ -176,11 +163,7 @@ export function drawGroundStop(ctx: Canvas2D, v: View, c: Palette, stop: NonNull
   const title = 'GROUND STOP';
   const tw = textWidth(ctx, mono(14, true), title);
   ctx.fillText(title, x + 16, y + BAND / 2 + 1);
-  const since = clockTime(stop.since);
-  const full =
-    stop.until !== undefined
-      ? `Rate limit hit at ${since}. Resets at ${clockTime(stop.until)}.`
-      : `Rate limit hit at ${since}. No reset time given. Likely still on.`;
+  const full = groundStopSentence(stop);
   ctx.font = sans(12);
   ctx.fillStyle = c.ivory1;
   if (tw + 48 + textWidth(ctx, sans(12), full) < w) ctx.fillText(full, x + 32 + tw, y + BAND / 2 + 1);

@@ -41,9 +41,25 @@ function run(canvas: HTMLCanvasElement): () => void {
   /** The whole chart, framed in the part of the window no panel covers. */
   const home = (): Camera => {
     const left = store.railOpen ? rail : 0;
-    const right = store.selected ? panel : 0;
-    const cam = homeCamera(size.width - left - right, size.height);
-    return { ...cam, x: cam.x - (left - right) / 2 / cam.zoom };
+    const cam = homeCamera(size.width - left, size.height);
+    return { ...cam, x: cam.x - left / 2 / cam.zoom };
+  };
+
+  /**
+   * The camera moved just enough that the selected flight is clear of both
+   * panels. The scale is kept: a chart shrunk to fit beside them could not be read.
+   */
+  const clearOf = (cam: Camera): Camera => {
+    const p = store.selected ? chart.locate(store.history, store.selected, store.now()) : null;
+    if (!p) return cam;
+    const x = size.width / 2 + (p.x - cam.x) * cam.zoom;
+    const y = size.height / 2 + (p.y - cam.y) * cam.zoom;
+    const room = 130;
+    const x0 = (store.railOpen ? rail : 0) + room;
+    const x1 = size.width - panel - room;
+    const dx = x - Math.max(x0, Math.min(x1, x));
+    const dy = y - Math.max(110, Math.min(size.height - 110, y));
+    return dx === 0 && dy === 0 ? cam : clampCamera({ x: cam.x + dx / cam.zoom, y: cam.y + dy / cam.zoom, zoom: cam.zoom }, size.width, size.height);
   };
 
   const measure = () => {
@@ -56,7 +72,7 @@ function run(canvas: HTMLCanvasElement): () => void {
     dpr = nextDpr;
     canvas.width = Math.round(size.width * dpr);
     canvas.height = Math.round(size.height * dpr);
-    if (atHome) rig.set(home());
+    if (atHome) rig.set(clearOf(home()));
     else rig.now = clampCamera(rig.now, size.width, size.height);
   };
 
@@ -106,6 +122,10 @@ function run(canvas: HTMLCanvasElement): () => void {
       const over = pointer && !drag ? chart.hit(pointer.x, pointer.y) : null;
       hovered = drag ? hovered : over;
       canvas.dataset.over = hovered ? 'flight' : '';
+      // For scripts/check-map.mjs, which has no other way to see the camera.
+      const { x, y, zoom } = rig.now;
+      const camera = `${x.toFixed(1)} ${y.toFixed(1)} ${zoom.toFixed(4)}`;
+      if (canvas.dataset.camera !== camera) canvas.dataset.camera = camera;
     }
     schedule();
   };
@@ -213,7 +233,6 @@ function run(canvas: HTMLCanvasElement): () => void {
         if (!store.selected) return;
         const on = !store.following;
         store.setFollowing(on);
-        if (on && rig.now.zoom < FOLLOW_ZOOM) rig.zoomBy(FOLLOW_ZOOM / rig.now.zoom, cx, cy, size);
         break;
       }
       default:
@@ -233,10 +252,28 @@ function run(canvas: HTMLCanvasElement): () => void {
 
   // Opening or closing the rail reframes the whole-chart view, and only that.
   let railOpen = store.railOpen;
+  let selected = store.selected;
+  let following = store.following;
   const offStore = store.subscribe(() => {
-    if (store.railOpen === railOpen) return;
+    const now = performance.now();
+    const moved = store.railOpen !== railOpen || store.selected !== selected;
+    if (store.following !== following) {
+      following = store.following;
+      if (following) rig.halt();
+      if (following && size.width > 0 && rig.now.zoom < FOLLOW_ZOOM) {
+        const left = store.railOpen ? rail : 0;
+        rig.zoomBy(FOLLOW_ZOOM / rig.now.zoom, (size.width + left - panel) / 2, size.height / 2, size);
+      }
+    }
+    if (!moved) return;
     railOpen = store.railOpen;
-    if (atHome && size.width > 0) rig.goTo(home(), performance.now(), slide);
+    selected = store.selected;
+    if (size.width === 0 || store.following) return;
+    if (atHome) rig.goTo(clearOf(home()), now, slide * 1.6);
+    else if (selected && !rig.moving) {
+      const to = clearOf(rig.now);
+      if (to !== rig.now) rig.goTo(to, now, slide * 1.6);
+    }
   });
 
   canvas.addEventListener('pointerdown', onDown);

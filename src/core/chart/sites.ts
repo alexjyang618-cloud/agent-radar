@@ -104,14 +104,48 @@ export function sitePoint(index: number): Point {
 export interface Field extends Point {
   /** Runway heading, radians. Aircraft land and depart along it. */
   runway: number;
+  /** 1 when the code and name are printed to the right of the symbol, -1 to the left. */
+  side: 1 | -1;
+}
+
+/**
+ * How much of the chart an airport's lettering may need, in chart units at the
+ * whole-chart zoom. Traffic, stands and waypoints are planned around it.
+ */
+export const LETTERING = { from: 8, to: 150, half: 28 } as const;
+
+const inLettering = (from: Point, side: number, p: Point): boolean => {
+  const dx = (p.x - from.x) * side;
+  return dx > 0 && dx < LETTERING.to && Math.abs(p.y - from.y) < LETTERING.half;
+};
+
+/** Names run right unless that would cross another field or the edge of the sheet. */
+const SIDES: ReadonlyArray<1 | -1> = SITES.map((s) => {
+  if (s.x > 1430) return -1;
+  const blocked = (side: number) => SITES.filter((o) => o !== s && o.group !== 'spare' && inLettering(s, side, o)).length;
+  return blocked(1) > blocked(-1) && s.x > 380 ? -1 : 1;
+});
+
+/** The ground a field keeps clear for its symbol and lettering. */
+export function letteringBox(f: Field): { x0: number; y0: number; x1: number; y1: number } {
+  return f.side === 1
+    ? { x0: f.x - 14, x1: f.x + LETTERING.to, y0: f.y - LETTERING.half, y1: f.y + LETTERING.half }
+    : { x0: f.x - LETTERING.to, x1: f.x + 14, y0: f.y - LETTERING.half, y1: f.y + LETTERING.half };
 }
 
 export function fieldFor(id: string, index: number): Field {
   const p = sitePoint(index);
-  // Ten degree steps, as runways are numbered. Kept off due north so that the
-  // row of parked aircraft reads as a row.
-  const step = hashText(`${id}#runway`) % 14;
-  return { ...p, runway: ((step - 7) * 10 * Math.PI) / 180 };
+  const side = SIDES[index % SITES.length]!;
+  // Ten degree steps, as runways are numbered, all near enough north to south
+  // that the apron is on the far side of the field from its name.
+  const step = hashText(`${id}#runway`) % 8;
+  return { ...p, side, runway: side * ((55 + step * 10) * Math.PI) / 180 };
+}
+
+/** A direction from the field, in radians, measured from the side the name is on. */
+function away(f: Field, degrees: number): Point {
+  const a = (degrees * Math.PI) / 180;
+  return { x: Math.cos(a) * f.side, y: Math.sin(a) };
 }
 
 const STAND_ORDER = [2, 3, 1, 4, 0, 5];
@@ -134,17 +168,41 @@ export function standAt(f: Field, slot: number): Stand {
   return { x: f.x + c * along - s * offset, y: f.y + s * along + c * offset, heading: f.runway - Math.PI / 2, offset, along };
 }
 
-/** Fill the ring evenly however many there are: opposite sides first. */
-const RING_ORDER = [0, 4, 2, 6, 1, 5, 3, 7];
+/** Round the far side of the field from its name, spread out from the first. */
+const RING: ReadonlyArray<readonly [number, number]> = [
+  [130, 72], [-130, 72], [80, 74], [-80, 74], [156, 100], [-156, 100], [105, 100], [-105, 100],
+];
 
 /** Waypoint `i` (in first-seen order) of an airport. */
 export function waypointAt(id: string, f: Field, i: number): Point {
-  const h = hashText(`${id}#ring`);
+  const [angle, reach] = RING[i % 8]!;
   const lap = Math.floor(i / 8);
-  // Start between the runway and the apron so neither is crossed by an airway.
-  const start = f.runway + Math.PI * 0.625 + ((h % 5) - 2) * 0.05;
-  const a = start + (RING_ORDER[i % 8]! * Math.PI) / 4 + lap * 0.39;
-  const wobble = ((hashText(`${id}#${i}`) % 17) - 8) * 1.1;
-  const r = 62 + wobble + lap * 26;
-  return { x: f.x + Math.cos(a) * r, y: f.y + Math.sin(a) * r };
+  const h = hashText(`${id}#${i}`);
+  const d = away(f, angle + (h % 9) - 4 + lap * 11);
+  const r = reach + ((h >>> 4) % 9) - 4 + lap * 46;
+  return { x: f.x + d.x * r, y: f.y + d.y * r };
+}
+
+/**
+ * Where flights with nowhere in particular to be keep station: separate small
+ * circles in an arc round the far side of the field, so that each has its own
+ * air and its data block has room outside it.
+ */
+export const STATIONS: ReadonlyArray<readonly [number, number]> = [
+  [180, 78], [128, 88], [-128, 88], [84, 98], [-84, 98], [154, 140], [-154, 140], [106, 146], [-106, 146], [180, 146],
+];
+
+export function stationAt(f: Field, i: number): Point {
+  const [angle, reach] = STATIONS[i % STATIONS.length]!;
+  const d = away(f, angle);
+  const r = reach + Math.floor(i / STATIONS.length) * 24;
+  return { x: f.x + d.x * r, y: f.y + d.y * r };
+}
+
+/** Outward from the field through a point. */
+export function outward(f: Field, p: Point): Point {
+  const dx = p.x - f.x;
+  const dy = p.y - f.y;
+  const d = Math.sqrt(dx * dx + dy * dy);
+  return d < 1 ? { x: -f.side, y: 0 } : { x: dx / d, y: dy / d };
 }

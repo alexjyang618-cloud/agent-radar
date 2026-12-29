@@ -35,6 +35,10 @@ export interface Scene {
   items: BlockItem[];
   /** Fixed things to stay off: airport codes and symbols. */
   fixed: ReadonlyArray<{ x: number; y: number; w: number; h: number }>;
+  /** Water names: better not covered, but never worth covering anything else for. */
+  soft: ReadonlyArray<{ x: number; y: number; w: number; h: number }>;
+  /** The edge of the sheet. */
+  sheet: { x0: number; y0: number; x1: number; y1: number };
 }
 
 /** Eight sides, then the same eight further out. */
@@ -43,10 +47,25 @@ const SIDES: ReadonlyArray<readonly [number, number]> = [
 ];
 const SPOTS = SIDES.length * 2;
 
+/** The side that points most nearly along (dx, dy). */
+export function sideTowards(dx: number, dy: number): number {
+  let best = 0;
+  let most = -Infinity;
+  SIDES.forEach(([x, y], i) => {
+    // Corners read better than straight above or below, so they win a near tie.
+    const v = ((x * dx + y * dy) / Math.sqrt(x * x + y * y)) * (x === 0 ? 0.92 : 1);
+    if (v > most) {
+      most = v;
+      best = i;
+    }
+  });
+  return best;
+}
+
 /** Top left of the block for a spot, relative to the aircraft. */
 export function spotOffset(spot: number, r: number, w: number, h: number, near = false): Point {
   const [sx, sy] = SIDES[Math.max(0, spot) % SIDES.length]!;
-  const reach = near ? r * 0.8 + 1 : r + (spot >= SIDES.length ? 30 : 7);
+  const reach = near ? r * 0.8 + 1 : r + (spot >= SIDES.length ? 24 : 6);
   const x = sx * reach + (sx > 0 ? 0 : sx < 0 ? -w : -w / 2);
   const y = sy * reach + (sy === 0 ? -h / 2 : sy > 0 ? (sx === 0 ? 0 : -h * 0.25) : sx === 0 ? -h : -h * 0.75);
   return { x, y };
@@ -69,18 +88,21 @@ function settle(before: Layout | null, scene: Scene): Layout {
   const placed: Array<{ x: number; y: number; w: number; h: number }> = [];
   const order = [...scene.items].sort((a, b) => Number(b.first) - Number(a.first) || (a.key < b.key ? -1 : 1));
   for (const it of order) {
-    const cost = (spot: number): number => {
+    const cost = (spot: number, pad = 3): number => {
       const o = spotOffset(spot, it.r, it.w, it.h, it.near);
-      const x = it.x + o.x - 3;
-      const y = it.y + o.y - 2;
-      const w = it.w + 6;
-      const h = it.h + 4;
+      const x = it.x + o.x - pad;
+      const y = it.y + o.y - pad + 1;
+      const w = it.w + pad * 2;
+      const h = it.h + pad * 2 - 2;
       let sum = 0;
       for (const p of placed) sum += overlap(x, y, w, h, p.x, p.y, p.w, p.h) * 2;
       for (const other of scene.items) {
         if (other !== it) sum += overlap(x, y, w, h, other.x - other.r, other.y - other.r, other.r * 2, other.r * 2);
       }
       for (const f of scene.fixed) sum += overlap(x, y, w, h, f.x, f.y, f.w, f.h) * 1.5;
+      for (const f of scene.soft) sum += overlap(x, y, w, h, f.x, f.y, f.w, f.h) * 0.5;
+      const { x0, y0, x1, y1 } = scene.sheet;
+      if (x < x0 || y < y0 || x + w > x1 || y + h > y1) sum += (w * h - overlap(x, y, w, h, x0, y0, x1 - x0, y1 - y0)) * 3;
       return sum;
     };
     const had = before?.get(it.key);
@@ -98,6 +120,16 @@ function settle(before: Layout | null, scene: Scene): Layout {
           limit = v;
           least = v;
           spot = s;
+        }
+      }
+    }
+    if (least === 0 && !it.near && spot >= SIDES.length) {
+      // Come back in close once there is comfortably room.
+      for (let k = 0; k < SIDES.length; k++) {
+        const s = (it.prefer + k) % SIDES.length;
+        if (cost(s, 7) === 0) {
+          spot = s;
+          break;
         }
       }
     }

@@ -96,7 +96,7 @@ function script(start: number): RadarEvent[] {
   return out.sort((a, b) => a.t - b.t);
 }
 
-/** Extra traffic for checking the chart by eye: RADAR_SCENE=states|stop|busy. */
+/** Extra traffic for checking the chart by eye: RADAR_SCENE=states|stop|busy|one. */
 function extra(scene: string, start: number, fly: (f: string, p: ProjectRef, from: number, s: number, used: number) => number): RadarEvent[] {
   const out: RadarEvent[] = [];
   const now = start + 45_000;
@@ -144,6 +144,29 @@ function extra(scene: string, start: number, fly: (f: string, p: ProjectRef, fro
   if (scene === 'stop') {
     // Repeated, because the next fuel reading from any flight ends it.
     for (let i = 0; i < 400; i++) put('x-hold', now + 2000 + i * 100, { kind: 'fault', fault: 'rate_limit', until: now + 3_600_000 });
+  }
+  if (scene === 'one') {
+    // The usual working day: several agents on one project, and every tool server in use.
+    const models = ['claude-opus-5-6', 'claude-fable-5-2', 'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-haiku-5-5', 'claude-sonnet-5-6'];
+    const places: Array<Array<string | null>> = [['src', 'tests'], [null, 'src'], [null, null], ['src', 'docs'], ['scripts', null], [null, 'tests']];
+    models.forEach((model, i) => {
+      const f = `x-one${i}`;
+      open(f, start + i * 900, other(0), model);
+      for (let k = 0; k < 24; k++) {
+        const t = start + 1500 + i * 700 + k * 11_000;
+        const area = places[i]![(k >> 1) % 2];
+        put(f, t, { kind: 'work', id: `${f}-${k}`, tool: area ? 'Read' : 'Bash', place: area ? { kind: 'project', project: other(0), area } : { kind: 'here' } });
+        put(f, t + 900, { kind: 'work-end', id: `${f}-${k}`, ok: true });
+        put(f, t + 900, { kind: 'fuel', used: 20_000 + i * 21_000 + k * 1500, window: 200_000 });
+      }
+    });
+    const abroad = [{ kind: 'web' }, { kind: 'disk' }, ...['ledger', 'tide-gauge', 'browser', 'notebook', 'mailroom', 'pilot-station'].map((server) => ({ kind: 'mcp', server }))];
+    abroad.forEach((place, i) => {
+      const f = `x-out${i}`;
+      open(f, start + i * 400, other(1 + (i % 3)), models[i % 6]!);
+      put(f, start + 1000 + i * 400, { kind: 'work', id: f, tool: 'Read', place });
+      for (let k = 1; k < 30; k++) put(f, start + k * 9000, { kind: 'pulse' });
+    });
   }
   if (scene === 'busy') {
     for (let i = 0; i < 6; i++) {

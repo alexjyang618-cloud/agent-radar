@@ -1,26 +1,24 @@
 /** Draws one frame of the chart and its traffic. See `api.ts` for the rules. */
 
-import { ALTERNATES, CHART } from '../../core/chart';
+import { ALTERNATES, outward } from '../../core/chart';
 import { MOTION, Motion, type Pose } from '../../core/motion';
-import { elapsed, fuelText, statusWord } from '../../core/words';
+import { elapsed, elapsedShort, fuelText, statusWord } from '../../core/words';
 import { airportIdForPlace, flightAt, TUNING, worldAt, type Airport, type FlightView, type History, type WorldView } from '../../core/world';
 import type { Naming } from '../../core/names';
 import type { Camera, Canvas2D, ChartRenderer, Frame, Located } from './api';
-import { BlockLayouts, crowded, MARK_MS, spotOffset, type BlockItem, type Scene } from './blocks';
-import { drawFields, layoutAirportLabels, print, type AirportLabel } from './fields';
+import { BlockLayouts, crowded, MARK_MS, sideTowards, spotOffset, type BlockItem, type Scene } from './blocks';
+import { drawFields, drawLabel, layoutAirportLabels, print, type AirportLabel } from './fields';
 import { Occupied, textWidth, type Box } from './labels';
 import { BAND, drawGroundStop, drawMargin, drawTitle } from './margin';
 import { fontsReady, mono, readPalette, type Palette } from './palette';
-import { drawLettering, drawPrint } from './print';
+import { drawLettering, drawPrint, waterNameBoxes } from './print';
 import { LENGTH, shapeFor, traceAircraft } from './silhouettes';
 import { isDemo, loadSites, sitesFor } from './siteBook';
-import { MARGIN, symbolScale, viewOf, type View } from './view';
+import { clampCamera, craftScale, escortScale, FOOT, homeCamera, MARGIN, SHEET, symbolScale, viewOf, type View } from './view';
 
 const TRAIL = { everyMs: 1000, dots: 10 } as const;
 const RING_MS = 4200;
 const LINE = 14;
-/** Subagents are drawn a little smaller than a flight of the same type. */
-const CHILD = 0.8;
 
 interface Line {
   text: string;
@@ -55,8 +53,8 @@ const smooth = (f: number): number => {
 };
 
 /** Fades at the edges of the time a flight is shown, so nothing pops. */
-function presence(v: FlightView, t: number): number {
-  let a = v.parent ? 1 : smooth((t - v.openedAt) / 500);
+function presence(v: FlightView, t: number, since: number): number {
+  let a = v.parent ? 1 : smooth((t - since) / 500);
   const age = t - v.statusSince;
   const limit =
     v.status === 'parked'
@@ -72,17 +70,31 @@ function presence(v: FlightView, t: number): number {
 
 const short = (lines: Line[], v: FlightView): boolean => lines.length === 1 && v.depth > 0;
 
+/**
+ * One per history, shared by the screen and the exporter: what has been shown
+ * once is what a replay or a clip of it shows too.
+ */
+const motions = new WeakMap<History, Motion>();
+
+function motionFor(h: History): Motion {
+  let m = motions.get(h);
+  if (!m) motions.set(h, (m = new Motion(h, sitesFor(h))));
+  return m;
+}
+
+/** Length on screen in CSS px. */
+const lengthOf = (v: FlightView, p: Pose, zoom: number): number =>
+  LENGTH[shapeFor(v.airframe)] * craftScale(zoom) * p.scale * (v.depth > 0 ? escortScale(zoom) : 1);
+
 class Renderer implements ChartRenderer {
   private c: Palette = readPalette();
   private base: OffscreenCanvas | null = null;
   private baseKey = '';
-  private motions = new WeakMap<History, Motion>();
   private worlds = new Map<number, WorldView>();
   private worldsOf: History | null = null;
   private trail = new Map<string, Pose | null>();
   private trailOf = '';
-  private labels: AirportLabel[] = [];
-  private labelsKey = '';
+  private labels = new Map<string, AirportLabel[]>();
   private layouts = new BlockLayouts();
   private ids = new WeakMap<object, number>();
   private nextId = 1;
@@ -99,18 +111,13 @@ class Renderer implements ChartRenderer {
     return n;
   }
 
-  private motion(h: History): Motion {
-    let m = this.motions.get(h);
-    if (!m) this.motions.set(h, (m = new Motion(h, sitesFor(h))));
-    return m;
-  }
-
   // ---------------------------------------------------------------- frame --
 
   draw(f: Frame): void {
     const { ctx, history, t, naming } = f;
     const v = viewOf(f);
-    const motion = this.motion(history);
+    const motion = motionFor(history);
+    motion.frame(t);
     const world = worldAt(history, t);
     const blocksIn = world.groundStop ? { ...v, top: v.top + BAND } : v;
     this.measure = ctx;
@@ -132,7 +139,6 @@ class Renderer implements ChartRenderer {
 
     const airports = new Map(world.airports.map((a) => [a.id, a]));
     const craft: Craft[] = [];
-    const k = symbolScale(v.zoom);
     // Drawn quietest first, so what matters ends up on top.
     for (let i = world.flights.length - 1; i >= 0; i--) {
       const view = world.flights[i]!;
@@ -140,9 +146,9 @@ class Renderer implements ChartRenderer {
       if (!p || p.aboard) continue;
       const x = v.ox + p.x * v.zoom;
       const y = v.oy + p.y * v.zoom;
-      const alpha = presence(view, t) * (view.parent ? smooth((p.scale - 0.4) / 0.35) : 1);
+      const alpha = presence(view, t, motion.since(view.key)) * (view.parent ? smooth((p.scale - 0.4) / 0.35) : 1);
       if (alpha <= 0.01) continue;
-      const size = LENGTH[shapeFor(view.airframe)] * k * p.scale * (view.depth > 0 ? CHILD : 1);
+      const size = lengthOf(view, p, v.zoom);
       const full = view.key === f.selected || view.key === f.hovered;
       const lines = this.linesFor(view, p, t, airports, naming, full, v.zoom, selected !== undefined && !family.has(view.key));
       craft.push({ v: view, p, x, y, size, alpha, lines });
@@ -152,6 +158,7 @@ class Renderer implements ChartRenderer {
     this.drawTrails(ctx, v, craft, motion, t, f);
     this.drawHolds(ctx, v, craft, motion, t, f.still === true);
     this.drawCraft(ctx, v, craft, f, selected !== undefined ? family : null);
+    this.drawCovered(ctx, v, craft, world.airports, f);
     this.drawBlocks(ctx, blocksIn, craft, f, motion);
 
     if (world.groundStop) drawGroundStop(ctx, v, this.c, world.groundStop);
@@ -243,7 +250,7 @@ class Renderer implements ChartRenderer {
   }
 
   private drawTrails(ctx: Canvas2D, v: View, craft: Craft[], motion: Motion, t: number, f: Frame): void {
-    const context = `${this.id(f.history)}|${motion.revision}`;
+    const context = String(this.id(f.history));
     if (context !== this.trailOf) {
       this.trailOf = context;
       this.trail.clear();
@@ -353,9 +360,9 @@ class Renderer implements ChartRenderer {
       ctx.beginPath();
       traceAircraft(ctx, shape, x.x, x.y, p.heading, p.bank, x.size);
       if (view.status === 'lost') {
-        ctx.strokeStyle = c.ivory1;
-        ctx.lineWidth = 1.1;
-        ctx.setLineDash([3, 1.6]);
+        ctx.strokeStyle = c.ivory2;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([2.5, 2]);
         ctx.stroke();
         ctx.setLineDash([]);
       } else {
@@ -423,9 +430,8 @@ class Renderer implements ChartRenderer {
         ];
       case 'lost':
         return [
-          { text: v.callsign, font: plain, ink: c.ivory1 },
-          { text: `~${statusWord(v)}`, font: plain, ink: c.ivory1 },
-          { text: elapsed(t - v.lastHeardAt), font: plain, ink: c.ivory2 },
+          { text: v.callsign, font: plain, ink: full ? c.ivory1 : c.ivory2 },
+          { text: `~${statusWord(v)} ${elapsedShort(t - v.lastHeardAt)}`, font: plain, ink: c.ivory2 },
         ];
       case 'parked':
         if (p?.still && !full && zoom < 1.9) return [];
@@ -462,11 +468,30 @@ class Renderer implements ChartRenderer {
   /** Label positions for a set of airports. New airports are rare, so the last answer usually stands. */
   private airportLabels(airports: Airport[], zoom: number, h: History, naming: Naming): AirportLabel[] {
     const key = `${this.id(h)}|${this.id(naming)}|${zoom}|${airports.length}`;
-    if (key !== this.labelsKey) {
-      this.labelsKey = key;
-      this.labels = layoutAirportLabels(this.measure!, zoom, airports, sitesFor(h).field, naming);
+    let out = this.labels.get(key);
+    if (!out) {
+      if (this.labels.size > 24) this.labels.clear();
+      this.labels.set(key, (out = layoutAirportLabels(this.measure!, zoom, airports, sitesFor(h).field, naming)));
     }
-    return this.labels;
+    return out;
+  }
+
+  /** An airport's code and name stay readable even while something passes over them. */
+  private drawCovered(ctx: Canvas2D, v: View, craft: Craft[], airports: Airport[], f: Frame): void {
+    if (craft.length === 0) return;
+    for (const l of this.airportLabels(airports, v.zoom, f.history, f.naming)) {
+      const under = [l.codeBox, l.nameBox].some(
+        (b) =>
+          b !== null &&
+          craft.some((x) => {
+            const r = x.size / 2;
+            const bx = v.ox + b.x;
+            const by = v.oy + b.y;
+            return x.x + r > bx && x.x - r < bx + b.w && x.y + r > by && x.y - r < by + b.h;
+          }),
+      );
+      if (under) drawLabel(ctx, v, this.c, l);
+    }
   }
 
   private sizeOf(lines: Line[]): { w: number; h: number } {
@@ -475,13 +500,30 @@ class Renderer implements ChartRenderer {
     return { w: Math.ceil(w), h: lines.length * LINE };
   }
 
+  /**
+   * The side a block tries first. Over a field it points away from the field,
+   * so that the blocks of several aircraft there open out like a fan.
+   */
+  private sideFor(h: History, motion: Motion, v: FlightView, at: number): number {
+    const p = motion.anchorAt(v.key, at);
+    if (p) {
+      const { field } = sitesFor(h);
+      const f = field(airportIdForPlace(v.place, v.project));
+      if ((p.x - f.x) ** 2 + (p.y - f.y) ** 2 < 220 ** 2) {
+        const out = outward(f, p);
+        return sideTowards(out.x, out.y);
+      }
+    }
+    return v.flightNumber % 2;
+  }
+
   private drawBlocks(ctx: Canvas2D, v: View, craft: Craft[], f: Frame, motion: Motion): void {
     const { history, naming } = f;
     const { c } = this;
     // Layouts are worked out at a rounded zoom so that zooming does not redo them every frame.
     const zoom = Math.pow(2, Math.round(Math.log2(v.zoom) * 4) / 4);
     const k = symbolScale(zoom);
-    this.layouts.use([this.id(history), this.id(naming), motion.revision, zoom, f.selected ?? '', f.hovered ?? ''].join('|'));
+    this.layouts.use([this.id(history), this.id(naming), zoom, f.selected ?? '', f.hovered ?? ''].join('|'));
     const scene = (mark: number): Scene => {
       const at = mark * MARK_MS;
       // Positions already lag events by `reactMs`; words are read with the same lag.
@@ -493,14 +535,14 @@ class Renderer implements ChartRenderer {
         if (!p || p.aboard) continue;
         const full = view.key === f.selected || view.key === f.hovered;
         const lines = this.linesFor(view, p, at, airports, naming, full, zoom, false);
-        const r = (LENGTH[shapeFor(view.airframe)] * k * p.scale * (view.depth > 0 ? CHILD : 1)) / 2;
+        const r = lengthOf(view, p, zoom) / 2;
         if (lines.length === 0) {
           items.push({ key: view.key, x: p.x * zoom, y: p.y * zoom, r: r * 0.7, w: 0, h: 0, near: false, first: false, prefer: 0 });
           continue;
         }
         const s = this.sizeOf(lines);
         // Lean away from the direction of flight, so the block is not flown over.
-        items.push({ key: view.key, x: p.x * zoom, y: p.y * zoom, r, w: s.w, h: s.h, near: short(lines, view), first: view.status === 'holding' || full, prefer: view.flightNumber % 2 });
+        items.push({ key: view.key, x: p.x * zoom, y: p.y * zoom, r, w: s.w, h: s.h, near: short(lines, view), first: view.status === 'holding' || full, prefer: this.sideFor(history, motion, view, at) });
       }
       const sites = sitesFor(history);
       const reach = 9 * k;
@@ -512,7 +554,8 @@ class Renderer implements ChartRenderer {
         fixed.push(l.codeBox);
         if (l.nameBox) fixed.push(l.nameBox);
       }
-      return { items, fixed };
+      const { x0, y0, x1, y1 } = SHEET;
+      return { items, fixed, soft: waterNameBoxes(this.measure!, zoom), sheet: { x0: x0 * zoom, y0: y0 * zoom, x1: x1 * zoom, y1: y1 * zoom } };
     };
     if (craft.every((x) => x.lines.length === 0)) return;
     const { from, to, mix } = this.layouts.spots(f.t, scene);
@@ -530,13 +573,25 @@ class Renderer implements ChartRenderer {
       const a = spotOffset(from.get(x.v.key) ?? to.get(x.v.key) ?? x.v.flightNumber % 2, r, w, h, short(x.lines, x.v));
       if (x.x < v.left - 6 || x.x > v.right + 6 || x.y < v.top - 6 || x.y > v.bottom + 6) continue;
       // Slide along the neatline rather than under it.
-      const px = Math.min(v.right - w - 6, Math.max(v.left + 6, x.x + a.x + (b.x - a.x) * mix));
-      const py = Math.min(v.bottom - h - 6, Math.max(v.top + 6, x.y + a.y + (b.y - a.y) * mix));
+      const wantX = x.x + a.x + (b.x - a.x) * mix;
+      const wantY = x.y + a.y + (b.y - a.y) * mix;
+      let px = Math.min(v.right - w - 6, Math.max(v.left + 6, wantX));
+      let py = Math.min(v.bottom - h - 6, Math.max(v.top + 6, wantY));
+      // If that pushed it over its own aircraft, let it slip past on one side.
+      if (py !== wantY && px < x.x + r && px + w > x.x - r) {
+        const over = Math.min(py + h, x.y + r) - Math.max(py, x.y - r);
+        const to = x.x + r + w + 12 < v.right ? x.x + r + 6 : x.x - r - 6 - w;
+        px += (to - px) * smooth(over / 10);
+      } else if (px !== wantX && py < x.y + r && py + h > x.y - r) {
+        const over = Math.min(px + w, x.x + r) - Math.max(px, x.x - r);
+        const to = x.y + r + h + 10 < v.bottom ? x.y + r + 4 : x.y - r - 4 - h;
+        py += (to - py) * smooth(over / 10);
+      }
       const bx = Math.round(px * v.dpr) / v.dpr;
       const by = Math.round(py * v.dpr) / v.dpr;
 
       // The leader runs from the aircraft to the nearest point of the block.
-      if (!short(x.lines, x.v)) {
+      if (!short(x.lines, x.v) && x.v.status !== 'lost') {
         const nx = Math.min(bx + w + 3, Math.max(bx - 3, x.x));
         const ny = Math.min(by + h - 2, Math.max(by + 4, x.y));
         const dx = nx - x.x;
@@ -578,7 +633,7 @@ class Renderer implements ChartRenderer {
   locate(history: History, key: string, t: number): Located | null {
     const rec = history.flights.get(key);
     if (!rec || !flightAt(history, rec, t)) return null;
-    const p = this.motion(history).poseAt(key, t);
+    const p = motionFor(history).poseAt(key, t);
     return p ? { x: p.x, y: p.y, heading: p.heading } : null;
   }
 
@@ -616,8 +671,8 @@ class Renderer implements ChartRenderer {
     }
     const whole = this.home(width, height);
     if (x0 === Infinity) return whole;
-    const zoom = Math.min((width - MARGIN * 2) / (x1 - x0 + 240), (height - MARGIN * 2 - BAND) / (y1 - y0 + 200), 2.6);
-    return clampCamera({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, zoom: Math.max(whole.zoom, zoom) }, width, height);
+    const zoom = Math.min((width - MARGIN * 2) / (x1 - x0 + 240), (height - MARGIN - FOOT - BAND) / (y1 - y0 + 200), 2.6);
+    return clampCamera({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 + (FOOT - MARGIN) / 2 / Math.max(whole.zoom, zoom), zoom: Math.max(whole.zoom, zoom) }, width, height);
   }
 
   home(width: number, height: number): Camera {
@@ -638,28 +693,8 @@ class Renderer implements ChartRenderer {
   }
 }
 
-/** The part of the chart that must be visible in the whole-chart view. */
-const FRAME = { x0: -20, y0: -34, x1: 1604, y1: 1022 } as const;
-
-export function homeCamera(width: number, height: number): Camera {
-  const w = Math.max(80, width - MARGIN * 2);
-  const h = Math.max(80, height - MARGIN * 2);
-  const zoom = Math.min(w / (FRAME.x1 - FRAME.x0), h / (FRAME.y1 - FRAME.y0));
-  // Never so far out that the drawn world runs short on a very wide window.
-  return { x: (FRAME.x0 + FRAME.x1) / 2, y: (FRAME.y0 + FRAME.y1) / 2, zoom: Math.max(zoom, width / 2900) };
-}
-
-export const ZOOM_MAX = 5;
-
-export function clampCamera(cam: Camera, width: number, height: number): Camera {
-  const least = homeCamera(width, height).zoom * 0.9;
-  return {
-    x: Math.min(CHART.width + 60, Math.max(-60, cam.x)),
-    y: Math.min(CHART.height + 40, Math.max(-40, cam.y)),
-    zoom: Math.min(ZOOM_MAX, Math.max(least, cam.zoom)),
-  };
-}
-
 export function createChartRenderer(): ChartRenderer {
   return new Renderer();
 }
+
+export { clampCamera, homeCamera };

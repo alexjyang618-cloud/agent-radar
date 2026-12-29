@@ -71,8 +71,8 @@ export function SourcesPanel({ onClose }: { onClose: () => void }) {
         ) : (
           <>
             <p>
-              Agent Radar reads the session files Claude Code writes on this computer. It reads nothing else, changes
-              nothing, and sends nothing anywhere.
+              Agent Radar reads the session files Claude Code writes on this computer. It never opens your project
+              folders, changes nothing, and sends nothing anywhere.
             </p>
             <dl className="sources-facts">
               <dt>Claude Code</dt>

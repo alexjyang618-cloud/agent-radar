@@ -14,7 +14,8 @@ These apply to every agent working in this repository, with no exceptions.
 2. **Never scan, list, watch or read project folders.** The only user data
    this app or any agent may read is Claude Code's own session files under
    `~/.claude/projects`. A session's `cwd` is a string to parse, not a folder
-   to open.
+   to open. (The app also reads Claude Code's `settings.json`, only to see
+   whether its own Precise mode hooks are there.)
 3. **Session files can contain code and passwords.** Never print their
    contents, never copy them into the repository, tests, fixtures, logs,
    screenshots or commit messages. Study structure only: key names, types,

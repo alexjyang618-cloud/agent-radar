@@ -51,7 +51,8 @@ export function isAbsolutePath(p: string): boolean {
 const T3_WORKTREE = /^(.*?\/\.t3)\/worktrees\/([^/]+)\/[^/]+(?:\/(.*))?$/i;
 const INNER_WORKTREE = /^(.+?)\/(?:\.claude\/worktrees|\.worktrees)\/[^/]+(?:\/(.*))?$/i;
 const SIBLING_WORKTREE = /^(.*\/[^/]+?)[-._]worktrees\/[^/]+(?:\/(.*))?$/i;
-const USER_HOME = /^[a-z]:\/users\/[^/]+$/i;
+// A home folder, on Windows or as seen from WSL or a Unix path.
+const USER_HOME = /^(?:[a-z]:\/users|\/home|\/users|\/mnt\/[a-z]\/users|\/\/wsl[^/]*\/[^/]+\/home)\/[^/]+$/i;
 const USER_CLAUDE = /^([a-z]:\/users\/[^/]+\/\.claude)\/(.+)$/i;
 const REPO_CLAUDE = /^(.+?)\/(\.claude(?:\/.*)?)$/i;
 
@@ -153,6 +154,11 @@ export class ProjectBook {
    * `folder` marks a search path, which names a folder rather than a file.
    */
   place(target: string, cwd: string, folder = false): Place {
+    // Anything that is not plainly a path inside a folder (a URL, a drive-relative
+    // path, a quoted or padded string, a home shortcut) is treated as elsewhere
+    // on the machine, so nothing odd can be passed on as a file name.
+    const tidy = target.trim();
+    if (tidy !== target || /^["'~%]|^[a-z][a-z0-9+.-]*:(?![\\/])|^[a-z][a-z0-9+.-]+:/i.test(tidy)) return { kind: 'disk' };
     const abs = isAbsolutePath(target) ? target : `${cwd}/${target}`;
     const folded = foldPath(abs);
     let project: ProjectRef | undefined;
@@ -177,6 +183,8 @@ export class ProjectBook {
     }
     if (!project) return { kind: 'disk' };
     if (!rest) return { kind: 'project', project };
+    // What is left must be a plain relative path.
+    if (/[:*?"<>|]|^\.\.(?:\/|$)|\/\.\.(?:\/|$)/.test(rest)) return { kind: 'project', project };
 
     const parts = rest.split('/');
     if (folder) {

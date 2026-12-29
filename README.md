@@ -50,16 +50,17 @@ first.
 
 - It reads Claude Code's session files under `~/.claude/projects`, or under
   `CLAUDE_CONFIG_DIR` if that is set.
-- The one other file it opens is Claude Code's user `settings.json`, to check
-  whether Precise mode is on. It changes that file only when you turn Precise
-  mode on or off.
+- The one other file it can open is Claude Code's user `settings.json`, and
+  only once you have turned Precise mode on: to check its hooks are still
+  there. It changes that file only when you turn Precise mode on or off.
 - It never opens, lists or watches your project folders.
 - Nothing leaves the machine. No accounts, analytics or update checks.
 - Prompts, tool input and output, commands and full paths are not sent to the
   window. Project, folder and file names, web hosts and session titles are.
 - Exported clips hide project, folder and file names unless you turn them on.
-- It writes to its own data folder, and to the place you choose when you save a
-  clip.
+- It writes to its own data folder, to the place you choose when you save a
+  clip, and to Claude Code's `settings.json` when you turn Precise mode on or
+  off. Nowhere else.
 - Closing it has no effect on Claude Code.
 
 ## Precise mode
@@ -82,7 +83,9 @@ Turning it on adds HTTP hooks to your Claude Code user settings file,
 If you keep an `allowedHttpHookUrls` list there, the hook address is added to
 it. An existing settings file is backed up to `%APPDATA%\Agent Radar\backups`
 before each change, and your other hooks are kept. If the file is not valid
-JSON, nothing is changed.
+JSON, or its hooks section has a shape Agent Radar does not recognise, nothing
+is changed. The backups are full copies of your settings and stay there after
+Precise mode is turned off; delete them if you do not want them.
 
 The hooks post to Agent Radar on `127.0.0.1`. Hook data can include your prompt
 and tool input; the app takes the few fields it needs and does not store the

@@ -76,7 +76,41 @@
 }
 
 .titlebar-drag {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: var(--s-2);
+}
+
+/* The bar never lets the clock run under the caption buttons. As the window
+   narrows it sheds the least important words first, and what needs you last. */
+.titlebar > * {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.titlebar > .titlebar-counts {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+@media (max-width: 1239px) {
+  .titlebar-demo-long {
+    display: none;
+  }
+}
+
+@media (max-width: 1099px) {
+  .count-airborne {
+    display: none;
+  }
+
+  .titlebar-counts {
+    padding: 0 var(--s-3);
+  }
+
+  .titlebar-brand {
+    padding-right: var(--s-3);
+  }
 }
 
 .titlebar-tab {

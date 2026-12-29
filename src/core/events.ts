@@ -75,6 +75,8 @@ interface Base {
 /**
  * A flight exists. Sent once when a session or subagent is first seen, and
  * again whenever one of these facts changes; later values replace earlier ones.
+ * The exception is `project`: a flight's home airport is fixed by its first
+ * `open` that is not `provisional`.
  */
 export interface OpenEvent extends Base {
   kind: 'open';
@@ -91,6 +93,11 @@ export interface OpenEvent extends Base {
   via?: string;
   /** Short human title of the session or subagent task. Hidden in redacted exports. */
   title?: string;
+  /**
+   * The source is not sure of the project (a hook only knows the folder the
+   * agent is in right now). A later sure `open` replaces the home.
+   */
+  provisional?: boolean;
 }
 
 /** A turn began: someone or something gave the agent work. The flight departs. */
@@ -171,6 +178,8 @@ export interface LandEvent extends Base {
   kind: 'land';
   outcome: LandOutcome;
   fault?: FaultType;
+  /** For 'interrupted': the user's own stop was recorded, not inferred from silence. */
+  byUser?: boolean;
 }
 
 /** An API-level failure. A `rate_limit` fault starts a ground stop for the whole map. */

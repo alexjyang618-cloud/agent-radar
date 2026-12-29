@@ -36,21 +36,27 @@ function str(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 && value.length < 512 ? value : undefined;
 }
 
+/** Ids and type names are short and plain. Anything else is not passed on. */
+function plain(value: unknown, max: number): string | undefined {
+  const s = str(value);
+  return s && s.length <= max && /^[\w.:@\[\] -]+$/.test(s) ? s : undefined;
+}
+
 function modelId(value: unknown): string | undefined {
-  if (typeof value === 'string') return str(value);
-  if (value && typeof value === 'object') return str((value as { id?: unknown }).id);
+  if (typeof value === 'string') return plain(value, 80);
+  if (value && typeof value === 'object') return plain((value as { id?: unknown }).id, 80);
   return undefined;
 }
 
 export function translateHook(payload: unknown, now: number, identity: Identity): RadarEvent[] {
   if (!payload || typeof payload !== 'object') return [];
   const p = payload as Record<string, unknown>;
-  const sessionId = str(p.session_id);
+  const sessionId = plain(p.session_id, 80);
   const cwd = str(p.cwd);
   const name = str(p.hook_event_name);
   if (!sessionId || !cwd || !name) return [];
 
-  const agentId = str(p.agent_id);
+  const agentId = plain(p.agent_id, 80);
   const mainKey = identity.flightKey(sessionId);
   const flight = identity.flightKey(sessionId, agentId);
   const project = identity.projectFromCwd(cwd);
@@ -58,9 +64,20 @@ export function translateHook(payload: unknown, now: number, identity: Identity)
   const out: RadarEvent[] = [];
 
   // Open first, so a hook that beats the session file to us is not dropped.
-  out.push({ ...base, flight: mainKey, kind: 'open', project, model: agentId ? undefined : modelId(p.model) });
+  // The folder a hook reports is wherever the agent is right now, which may be
+  // a subfolder, so the project is marked provisional: the session file decides.
+  out.push({ ...base, flight: mainKey, kind: 'open', project, provisional: true, model: agentId ? undefined : modelId(p.model) });
   if (agentId) {
-    out.push({ ...base, flight, kind: 'open', project, parent: mainKey, agentType: str(p.agent_type), model: modelId(p.model) });
+    out.push({
+      ...base,
+      flight,
+      kind: 'open',
+      project,
+      provisional: true,
+      parent: mainKey,
+      agentType: plain(p.agent_type, 60),
+      model: modelId(p.model),
+    });
   }
 
   const size = (p.context_window as { context_window_size?: unknown } | undefined)?.context_window_size;

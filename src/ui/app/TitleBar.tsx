@@ -44,16 +44,26 @@ export function TitleBar() {
       </nav>
 
       {/* Demo data is marked in the window's own frame, so it is in every view and every screenshot. */}
-      {s.mode === 'demo' && <div className="titlebar-demo mono">DEMO DAY · SCRIPTED TRAFFIC</div>}
+      {s.mode === 'demo' && (
+        <div className="titlebar-demo mono" aria-label="Demo day, scripted traffic">
+          DEMO<span className="titlebar-demo-long"> DAY · SCRIPTED TRAFFIC</span>
+        </div>
+      )}
 
       <div className="titlebar-drag" />
 
       <div className="titlebar-counts mono" aria-live="polite">
-        {holding > 0 && <span className="count count-amber">{holding} HOLDING</span>}
+        {/* A count that includes a guess says so. */}
+        {holding > 0 && (
+          <span className="count count-amber">
+            {world.likelyHolds > 0 ? '~' : ''}
+            {holding} HOLDING
+          </span>
+        )}
         {diverted > 0 && <span className="count count-red">{diverted} DIVERTED</span>}
         {/* Lost contact is a guess, so it is not shown in red. */}
-        {lost > 0 && <span className="count">{lost} NO CONTACT</span>}
-        <span className="count">{airborne} AIRBORNE</span>
+        {lost > 0 && <span className="count">~{lost} NO CONTACT</span>}
+        <span className="count count-airborne">{airborne} AIRBORNE</span>
       </div>
 
       <div className="titlebar-mode" role="group" aria-label="Data">

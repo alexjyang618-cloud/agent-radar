@@ -7,7 +7,7 @@
  * the two at random times.
  */
 
-import { TUNING, type FlightRecord, type FlightStatus, type History } from '../world';
+import { TUNING, flightAt, type FlightRecord, type FlightStatus, type History } from '../world';
 
 export interface Segment {
   from: number;
@@ -23,10 +23,22 @@ interface CacheEntry {
 
 const cache = new WeakMap<FlightRecord, CacheEntry>();
 
-/** Every event a flight or its subagents produce is "heard", so this count moves whenever anything changes. */
+/**
+ * Changes whenever anything that could alter this flight's stretches changes:
+ * its own events, any subagent's below it, or a ground stop starting or ending.
+ */
 function stampOf(h: History, rec: FlightRecord): number {
+  const last = h.groundStops[h.groundStops.length - 1];
+  return familySize(h, rec, 0) * 4 + h.groundStops.length * 2 + (last?.t1 !== undefined ? 1 : 0) + rec.status.length * 1e9;
+}
+
+function familySize(h: History, rec: FlightRecord, depth: number): number {
   let n = rec.heard.length;
-  for (const key of rec.children) n += h.flights.get(key)?.heard.length ?? 0;
+  if (depth > 6) return n;
+  for (const key of rec.children) {
+    const child = h.flights.get(key);
+    if (child) n += familySize(h, child, depth + 1) + child.status.length;
+  }
   return n;
 }
 
@@ -39,103 +51,73 @@ export function flightSegments(h: History, rec: FlightRecord): readonly Segment[
   return segments;
 }
 
+/**
+ * Rather than restate the rules, this finds every instant at which the status
+ * could change and asks `flightAt` what it is just then. Statuses change at
+ * recorded entries, and silence turns into lost contact a fixed time after the
+ * last thing that counted as being heard, so the list of instants is short.
+ */
 function build(h: History, rec: FlightRecord): Segment[] {
-  const silences = silencesOf(h, rec);
-  const out: Segment[] = [];
-  const push = (from: number, to: number, status: FlightStatus) => {
-    if (to <= from) return;
-    const last = out[out.length - 1];
-    if (last && last.status === status && last.to === from) last.to = to;
-    else out.push({ from, to, status });
-  };
-
-  let s = 0;
-  for (let i = 0; i < rec.status.length; i++) {
-    const entry = rec.status[i]!;
-    const from = Math.max(entry.t, rec.openedAt);
-    const to = rec.status[i + 1]?.t ?? Infinity;
-    if (entry.status !== 'airborne') {
-      push(from, to, entry.status);
-      continue;
-    }
-    let at = from;
-    while (s < silences.length && silences[s]!.to <= from) s++;
-    for (let k = s; k < silences.length && silences[k]!.from < to; k++) {
-      const gap = silences[k]!;
-      push(at, Math.max(at, gap.from), 'airborne');
-      push(Math.max(at, gap.from), Math.min(to, gap.to), 'lost');
-      at = Math.min(to, gap.to);
-    }
-    push(at, to, 'airborne');
+  const cuts = new Set<number>();
+  for (const entry of rec.status) {
+    cuts.add(Math.max(entry.t, rec.openedAt));
+    cuts.add(entry.t + TUNING.holdAbandonedMs + 1);
   }
-  return out;
-}
 
-/** Stretches quiet enough to count as lost contact, if the flight was airborne at the time. */
-function silencesOf(h: History, rec: FlightRecord): Array<{ from: number; to: number }> {
-  const out: Array<{ from: number; to: number }> = [];
-  const { heard } = rec;
-  for (let i = 0; i < heard.length; i++) {
-    const start = heard[i]!;
-    const next = heard[i + 1] ?? Infinity;
-    if (next - start <= TUNING.lostAfterQuietMs) continue;
-    const busyUntil = runningUntil(rec, start);
-    let at = start;
-    // Subagents speak for a parent that is waiting on them.
-    for (const t of childrenHeard(h, rec, start, next)) {
-      close(at, t);
-      at = t;
-    }
-    close(at, next);
-
-    function close(from: number, to: number): void {
-      const lostFrom = Math.min(
-        from + TUNING.lostAfterBusyMs,
-        Math.max(from + TUNING.lostAfterQuietMs, busyUntil),
-      );
-      if (lostFrom < to) out.push({ from: lostFrom, to });
-    }
+  // Everything that counts as "heard" for this flight, in time order.
+  const anchors: number[] = [];
+  collectAnchors(h, rec, 0, anchors);
+  for (const g of h.groundStops) {
+    anchors.push(g.t0, g.t1 ?? g.until ?? g.t0 + TUNING.groundStopMaxMs);
+    cuts.add(g.t0);
   }
-  return out;
-}
+  anchors.sort((a, b) => a - b);
 
-/** The longest a tool already running at `t` can still count as running, or 0. */
-function runningUntil(rec: FlightRecord, t: number): number {
   const horizon = TUNING.lostAfterBusyMs * 3;
-  let until = 0;
-  for (let i = rec.work.length - 1; i >= 0; i--) {
-    const w = rec.work[i]!;
-    if (w.t0 > t) continue;
-    if (t - w.t0 > horizon) break;
-    if (w.t1 === undefined || w.t1 > t) until = Math.max(until, w.t0 + horizon);
+  for (let i = 0; i < anchors.length; i++) {
+    const a = anchors[i]!;
+    const next = anchors[i + 1] ?? Infinity;
+    // Being heard again after a long quiet is where lost contact ends.
+    if (i > 0 && a - anchors[i - 1]! > TUNING.lostAfterQuietMs) cuts.add(a);
+    // A short gap cannot hold a silence long enough to matter.
+    if (next - a <= TUNING.lostAfterQuietMs) continue;
+    cuts.add(a + TUNING.lostAfterQuietMs + 1);
+    cuts.add(a + TUNING.lostAfterBusyMs + 1);
+    cuts.add(a + TUNING.holdAbandonedMs + 1);
+    // Inside a long gap the limit also moves when a running tool stops counting.
+    for (let k = rec.work.length - 1; k >= 0; k--) {
+      const w = rec.work[k]!;
+      if (w.t0 > next) continue;
+      if (a - w.t0 > horizon) break;
+      if (w.t1 !== undefined && w.t1 > a && w.t1 < next) cuts.add(w.t1 + 1);
+      if (w.t0 + horizon > a && w.t0 + horizon < next) cuts.add(w.t0 + horizon + 1);
+    }
   }
-  return until;
+
+  const times = [...cuts].filter((t) => t >= rec.openedAt && Number.isFinite(t)).sort((a, b) => a - b);
+  const out: Segment[] = [];
+  for (let i = 0; i < times.length; i++) {
+    const from = times[i]!;
+    const view = flightAt(h, rec, from);
+    if (!view) continue;
+    const last = out[out.length - 1];
+    if (last && last.status === view.status) continue;
+    if (last) last.to = from;
+    out.push({ from, to: Infinity, status: view.status });
+  }
+  return out;
 }
 
-function childrenHeard(h: History, rec: FlightRecord, from: number, to: number): number[] {
-  const out: number[] = [];
+/** Times this flight's subagents, at any depth, were heard or changed status; and its own. */
+function collectAnchors(h: History, rec: FlightRecord, depth: number, out: number[]): void {
+  for (const t of rec.heard) out.push(t);
+  if (depth > 0) for (const entry of rec.status) out.push(entry.t);
+  if (depth > 6) return;
   for (const key of rec.children) {
     const child = h.flights.get(key);
-    if (!child) continue;
-    for (let i = firstAfter(child.heard, from); i < child.heard.length && child.heard[i]! < to; i++) {
-      out.push(child.heard[i]!);
-    }
+    if (child) collectAnchors(h, child, depth + 1, out);
   }
-  return out.sort((a, b) => a - b);
 }
-
-function firstAfter(list: readonly number[], t: number): number {
-  let lo = 0;
-  let hi = list.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (list[mid]! <= t) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-}
-
-// --------------------------------------------------------------- moments ----
 
 export type MomentKind = 'departed' | 'holding' | 'landed' | 'diverted';
 

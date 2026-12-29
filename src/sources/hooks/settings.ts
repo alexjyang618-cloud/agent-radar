@@ -110,9 +110,22 @@ export function removeOurHooks(settings: JsonObject): JsonObject {
   return next;
 }
 
+/**
+ * True when the hooks section has the shape Claude Code documents: an object
+ * whose values are lists. Anything else is left alone rather than rewritten.
+ */
+export function hooksShapeKnown(settings: JsonObject): boolean {
+  const hooks = settings.hooks;
+  if (hooks === undefined) return true;
+  if (!isObject(hooks)) return false;
+  return Object.values(hooks).every((groups) => Array.isArray(groups));
+}
+
 /** Add our hooks for `url`, replacing any older ones of ours. Everything else is kept as it is. */
 export function addOurHooks(settings: JsonObject, url: string): JsonObject {
   if (!HOOK_URL_PATTERN.test(url)) throw new Error('bad hook url');
+  // A hooks section we do not recognise is left exactly as it is.
+  if (!hooksShapeKnown(settings)) return settings;
   const next = removeOurHooks(settings);
   const existing = next.hooks;
   const hooks: JsonObject = isObject(existing) ? { ...existing } : {};
@@ -178,6 +191,7 @@ export function changeSettings(
   const read = readSettings(settingsPath);
   if (!read.ok) return { ok: false, reason: read.reason, changed: false };
 
+  if (!hooksShapeKnown(read.settings)) return { ok: false, reason: 'invalid', changed: false };
   const next = change(read.settings);
   if (JSON.stringify(next) === JSON.stringify(read.settings)) return { ok: true, changed: false };
 
@@ -190,8 +204,14 @@ export function changeSettings(
     }
     fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
     const tmp = `${settingsPath}.agent-radar.tmp`;
-    fs.writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`);
-    fs.renameSync(tmp, settingsPath);
+    try {
+      fs.writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`);
+      fs.renameSync(tmp, settingsPath);
+    } catch (error) {
+      // Never leave a copy of the settings lying beside the original.
+      fs.rmSync(tmp, { force: true });
+      throw error;
+    }
   } catch {
     return { ok: false, reason: 'unwritable', backupPath, changed: false };
   }

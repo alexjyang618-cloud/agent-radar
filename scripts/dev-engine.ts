@@ -22,6 +22,22 @@ function readBody(req: IncomingMessage): Promise<string> {
   });
 }
 
+/**
+ * Only the dev page itself may use the bridge. A browser sends `Origin` on
+ * every cross-site request, so another site or another local port is refused.
+ */
+function fromOwnPage(req: IncomingMessage): boolean {
+  const origin = req.headers.origin;
+  const site = req.headers['sec-fetch-site'];
+  if (site !== undefined && site !== 'same-origin') return false;
+  return origin === undefined || origin === `http://${req.headers.host ?? ''}`;
+}
+
+function refuse(res: ServerResponse): void {
+  res.writeHead(403);
+  res.end();
+}
+
 export function devEngine(): Plugin {
   return {
     name: 'agent-radar-dev-engine',
@@ -37,6 +53,7 @@ export function devEngine(): Plugin {
       server.httpServer?.once('close', () => void engine.stop());
 
       server.middlewares.use('/__radar/stream', (req: IncomingMessage, res: ServerResponse) => {
+        if (!fromOwnPage(req)) return refuse(res);
         res.writeHead(200, {
           'Content-Type': 'text/event-stream',
           'Cache-Control': 'no-store',
@@ -49,6 +66,7 @@ export function devEngine(): Plugin {
       });
 
       server.middlewares.use('/__radar/call', async (req: IncomingMessage, res: ServerResponse) => {
+        if (!fromOwnPage(req) || req.method !== 'POST') return refuse(res);
         try {
           const { method, args } = JSON.parse(await readBody(req)) as { method: string; args: unknown[] };
           let result: unknown;

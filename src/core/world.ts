@@ -41,6 +41,8 @@ export const TUNING = {
   troubleVisibleMs: 45 * 60_000,
   /** A subagent that has come home disappears after this long. */
   returnedVisibleMs: 25_000,
+  /** A hold with nothing heard for this long has been abandoned; it becomes lost contact. */
+  holdAbandonedMs: 12 * 60 * 60_000,
   /** A ground stop with no known end is assumed over after this long. */
   groundStopMaxMs: 60 * 60_000,
 } as const;
@@ -69,6 +71,8 @@ export interface StatusEntry extends Stamped {
   hold?: { reason: HoldReason; certainty: Certainty; id?: string };
   outcome?: LandOutcome;
   fault?: FaultType;
+  /** The user's own interruption was recorded, rather than inferred. */
+  byUser?: boolean;
 }
 
 export interface TrackPoint extends Stamped {
@@ -87,6 +91,8 @@ export interface WorkItem {
   t1?: number;
   ok?: boolean;
   spawns: boolean;
+  /** Known to have begun running (so it is not what a hold is waiting on). */
+  started?: boolean;
 }
 
 export interface FuelReading extends Stamped {
@@ -106,10 +112,14 @@ export interface FlightRecord {
   children: string[];
   depth: number;
   project: ProjectRef;
+  /** The home came from a source that may not know it. The first sure `open` replaces it. */
+  projectProvisional?: boolean;
   agentType?: string;
   via?: string;
   openedAt: number;
   closedAt?: number;
+  /** Further waits on the user that arrived while one was already showing. */
+  waiting: Array<{ t: number; reason: HoldReason; certainty: Certainty; id: string }>;
   /** Count of `prompt` events. Zero means it has never departed. */
   prompts: number[];
   status: StatusEntry[];
@@ -183,6 +193,8 @@ export interface FlightView {
   hold?: { reason: HoldReason; certainty: Certainty };
   /** Set when status is 'parked' after a turn, or 'diverted'. */
   outcome?: LandOutcome;
+  /** True when the user's own interruption was recorded. */
+  stoppedByUser: boolean;
   fault?: FaultType;
   /** True when the flight has never departed. */
   neverDeparted: boolean;
@@ -215,6 +227,8 @@ export interface WorldView {
   airports: Airport[];
   groundStop: null | { since: number; until?: number; certainty: Certainty };
   counts: { airborne: number; holding: number; diverted: number; lost: number; parked: number };
+  /** How many of the holding flights are guesses. Counts that include a guess are shown with `~`. */
+  likelyHolds: number;
 }
 
 // ------------------------------------------------------------- building ----
@@ -370,7 +384,9 @@ function ensureFlight(h: History, e: RadarEvent): FlightRecord | undefined {
     children: [],
     depth: parent ? parent.depth + 1 : 0,
     project: e.project,
+    projectProvisional: e.provisional === true,
     openedAt: e.t,
+    waiting: [],
     prompts: [],
     status: [{ t: e.t, status: 'parked' }],
     track: [],
@@ -386,6 +402,17 @@ function ensureFlight(h: History, e: RadarEvent): FlightRecord | undefined {
   h.flights.set(e.flight, rec);
   h.order.push(e.flight);
   return rec;
+}
+
+/** Remove a provisional home's airport when nothing else uses it. */
+function forgetAirportIfUnused(h: History, rec: FlightRecord): void {
+  const id = `project:${rec.project.key}`;
+  const airport = h.airports.get(id);
+  if (!airport || airport.areas.length > 0) return;
+  for (const other of h.flights.values()) {
+    if (other !== rec && other.project.key === rec.project.key) return;
+  }
+  h.airports.delete(id);
 }
 
 function lastStatus(rec: FlightRecord): StatusEntry {
@@ -409,6 +436,8 @@ function ensureAirborne(rec: FlightRecord, t: number): void {
  * true when the evidence is a tool result rather than an explicit resume.
  */
 function releaseHold(rec: FlightRecord, t: number, id?: string, byResult = false): void {
+  // A wait that was queued behind the one showing is answered like any other.
+  if (id !== undefined && rec.waiting.length > 0) rec.waiting = rec.waiting.filter((x) => x.id !== id);
   const s = lastStatus(rec);
   if (s.status !== 'holding' || s.t > t) return;
   if (s.hold?.id !== undefined) {
@@ -416,12 +445,20 @@ function releaseHold(rec: FlightRecord, t: number, id?: string, byResult = false
     if (id !== undefined && s.hold.id !== id) return;
   } else if (byResult) {
     // The hold does not say which call is blocked (hooks do not). A result
-    // ends it only once nothing asked for before the hold is still outstanding;
-    // otherwise a quick read finishing beside a blocked command would clear it.
+    // ends it only once nothing asked for before the hold could still be the
+    // blocked call; otherwise a quick read finishing beside a blocked command
+    // would clear it. A call known to be running is not blocked, and a
+    // subagent launch stays open for as long as the subagent flies.
     for (let i = rec.work.length - 1; i >= 0 && i >= rec.work.length - 64; i--) {
       const w = rec.work[i]!;
-      if (w.t1 === undefined && w.t0 <= s.t) return;
+      if (w.t1 === undefined && w.t0 <= s.t && !w.started && !w.spawns) return;
     }
+  }
+  const next = rec.waiting.shift();
+  if (next) {
+    // Another question was already waiting behind this one.
+    setStatus(rec, { t, status: 'holding', hold: { reason: next.reason, certainty: next.certainty, id: next.id } });
+    return;
   }
   setStatus(rec, { t, status: 'airborne' });
 }
@@ -443,7 +480,15 @@ export function applyEvent(h: History, e: RadarEvent): void {
 
   switch (e.kind) {
     case 'open': {
-      touchAirport(h, `project:${e.project.key}`, 'project', e.project.name, e.t);
+      // A flight's home is fixed by its first sure `open`. A hook may report a
+      // flight before the session file does, from whatever folder the agent
+      // is in at that moment; that home is provisional and is replaced.
+      if (rec.projectProvisional && e.provisional !== true && e.project.key !== rec.project.key) {
+        forgetAirportIfUnused(h, rec);
+        rec.project = e.project;
+      }
+      if (e.provisional !== true) rec.projectProvisional = false;
+      touchAirport(h, `project:${rec.project.key}`, 'project', rec.project.name, e.t);
       if (e.t < rec.openedAt) rec.openedAt = e.t;
       if (e.model) insertByTime(rec.model, { t: e.t, model: e.model });
       if (e.title) insertByTime(rec.title, { t: e.t, title: e.title });
@@ -453,6 +498,7 @@ export function applyEvent(h: History, e: RadarEvent): void {
       return;
     }
     case 'prompt': {
+      rec.waiting = [];
       insertNumber(rec.prompts, e.t);
       setStatus(rec, { t: e.t, status: 'airborne' });
       return;
@@ -507,6 +553,13 @@ export function applyEvent(h: History, e: RadarEvent): void {
       if (s.status === 'holding' && s.t <= e.t) {
         // Already holding. A second report of the same wait does not restart
         // the clock, but a certain report replaces a guess.
+        if (s.hold && e.id !== undefined && s.hold.id !== undefined && e.id !== s.hold.id) {
+          // A different call is also waiting. It takes over when this one is answered.
+          if (!rec.waiting.some((x) => x.id === e.id)) {
+            rec.waiting.push({ t: e.t, reason: e.reason, certainty: e.certainty, id: e.id });
+          }
+          return;
+        }
         if (s.hold && s.hold.certainty === 'inferred' && e.certainty === 'observed') {
           s.hold = { reason: e.reason, certainty: 'observed', id: s.hold.id ?? e.id };
         }
@@ -521,16 +574,26 @@ export function applyEvent(h: History, e: RadarEvent): void {
       return;
     }
     case 'resume': {
+      if (e.id !== undefined) {
+        for (let i = rec.work.length - 1; i >= 0 && i >= rec.work.length - 64; i--) {
+          if (rec.work[i]!.id === e.id) {
+            rec.work[i]!.started = true;
+            break;
+          }
+        }
+      }
       releaseHold(rec, e.t, e.id);
       return;
     }
     case 'land': {
       closeOpenWork(rec, e.t);
+      rec.waiting = [];
       setStatus(rec, {
         t: e.t,
         status: e.outcome === 'error' ? 'diverted' : 'parked',
         outcome: e.outcome,
         fault: e.fault,
+        byUser: e.byUser === true,
       });
       if (e.fault === 'rate_limit') startGroundStop(h, e.t, e.flight);
       return;
@@ -541,6 +604,7 @@ export function applyEvent(h: History, e: RadarEvent): void {
     }
     case 'close': {
       closeOpenWork(rec, e.t);
+      rec.waiting = [];
       rec.closedAt = e.t;
       const s = lastStatus(rec);
       if (s.status === 'airborne' || s.status === 'holding') {
@@ -561,8 +625,14 @@ function closeOpenWork(rec: FlightRecord, t: number): void {
 function startGroundStop(h: History, t: number, flight: string, until?: number): void {
   const g = h.groundStops[h.groundStops.length - 1];
   if (g && g.t1 === undefined) {
-    if (until !== undefined) g.until = until;
-    return;
+    // An open stop that has run out (its reset time passed, or it is older
+    // than we are willing to assume) is over. This limit is a new stop.
+    const expiry = g.until ?? g.t0 + TUNING.groundStopMaxMs;
+    if (t < expiry) {
+      if (until !== undefined) g.until = until;
+      return;
+    }
+    g.t1 = expiry;
   }
   h.groundStops.push({ t0: t, until, flight });
 }
@@ -624,6 +694,27 @@ export function groundStopAt(h: History, t: number): WorldView['groundStop'] {
   return null;
 }
 
+/**
+ * When any subagent below this flight, at any depth, was last heard at or
+ * before `t`. One that is waiting on the user counts as heard right now: its
+ * silence is the user's, not a fault.
+ */
+export function descendantsHeardAt(h: History, rec: FlightRecord, t: number, depth: number): number {
+  let heard = 0;
+  if (depth > 6) return heard;
+  for (const key of rec.children) {
+    const child = h.flights.get(key);
+    if (!child || child.openedAt > t) continue;
+    const ci = lastAt(child.status, t);
+    if (ci >= 0 && child.status[ci]!.status === 'holding') return t;
+    const hi = lastNumberAt(child.heard, t);
+    if (hi >= 0 && child.heard[hi]! > heard) heard = child.heard[hi]!;
+    const below = descendantsHeardAt(h, child, t, depth + 1);
+    if (below > heard) heard = below;
+  }
+  return heard;
+}
+
 /** The latest moment at or before `t` that a ground stop was in force, or 0. */
 function groundStopCoveredUntil(h: History, t: number): number {
   for (let i = h.groundStops.length - 1; i >= 0; i--) {
@@ -660,7 +751,6 @@ export function flightAt(h: History, rec: FlightRecord, t: number): FlightView |
   const running = runningAt(rec, t);
 
   let activeChildren = 0;
-  let childHeardAt = 0;
   for (const childKey of rec.children) {
     const child = h.flights.get(childKey);
     if (!child || child.openedAt > t) continue;
@@ -668,9 +758,8 @@ export function flightAt(h: History, rec: FlightRecord, t: number): FlightView |
     if (ci < 0) continue;
     const cs = child.status[ci]!.status;
     if (cs === 'airborne' || cs === 'holding') activeChildren++;
-    const ch = lastNumberAt(child.heard, t);
-    if (ch >= 0 && child.heard[ch]! > childHeardAt) childHeardAt = child.heard[ch]!;
   }
+  const childHeardAt = descendantsHeardAt(h, rec, t, 0);
 
   let status: FlightStatus = entry.status;
   let statusSince = entry.t;
@@ -682,6 +771,14 @@ export function flightAt(h: History, rec: FlightRecord, t: number): FlightView |
     if (t - heard > limit) {
       status = 'lost';
       statusSince = heard + limit;
+    }
+  } else if (entry.status === 'holding') {
+    // Nobody answered and nothing has been heard for half a day: the session
+    // is gone. Showing it amber for ever would bury real waits.
+    const heard = Math.max(lastHeardAt, childHeardAt, entry.t);
+    if (t - heard > TUNING.holdAbandonedMs) {
+      status = 'lost';
+      statusSince = heard + TUNING.holdAbandonedMs;
     }
   }
 
@@ -743,6 +840,7 @@ export function flightAt(h: History, rec: FlightRecord, t: number): FlightView |
     statusSince,
     hold: status === 'holding' ? entry.hold && { reason: entry.hold.reason, certainty: entry.hold.certainty } : undefined,
     outcome: status === 'parked' || status === 'diverted' ? entry.outcome : undefined,
+    stoppedByUser: status === 'parked' && entry.outcome === 'interrupted' && entry.byUser === true,
     fault: status === 'diverted' ? entry.fault : undefined,
     neverDeparted,
     returned: rec.depth > 0 && status === 'parked' && !neverDeparted,
@@ -813,12 +911,14 @@ export function compareFlights(a: FlightView, b: FlightView): number {
 export function worldAt(h: History, t: number): WorldView {
   const flights: FlightView[] = [];
   const counts = { airborne: 0, holding: 0, diverted: 0, lost: 0, parked: 0 };
+  let likelyHolds = 0;
   for (const key of h.order) {
     const rec = h.flights.get(key)!;
     const view = flightAt(h, rec, t);
     if (!view || !isVisible(view, t)) continue;
     flights.push(view);
     counts[view.status]++;
+    if (view.status === 'holding' && view.hold?.certainty === 'inferred') likelyHolds++;
   }
   flights.sort(compareFlights);
 
@@ -828,5 +928,5 @@ export function worldAt(h: History, t: number): WorldView {
     airports.push({ ...a, areas: a.areas.filter((x) => x.firstSeen <= t) });
   }
 
-  return { t, flights, airports, groundStop: groundStopAt(h, t), counts };
+  return { t, flights, airports, groundStop: groundStopAt(h, t), counts, likelyHolds };
 }

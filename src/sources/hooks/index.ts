@@ -186,6 +186,9 @@ export function createPreciseMode(options: PreciseOptions): PreciseMode {
   // -------------------------------------------------------------- state ----
 
   function currentState(extra?: string): PreciseState {
+    // Claude Code's settings are opened only if Precise mode has ever been
+    // turned on from this copy. Otherwise there is nothing of ours to find.
+    if (!loadConfig()) return { installed: false, message: extra };
     const read = readSettings(settingsPath);
     if (!read.ok) {
       return { installed: false, message: 'Claude Code settings could not be read, so nothing was changed.' };
@@ -194,16 +197,14 @@ export function createPreciseMode(options: PreciseOptions): PreciseMode {
     const config = loadConfig();
     if (urls.length === 0) return { installed: false, message: extra };
     if (!config || !urls.includes(urlFor(config))) {
-      return {
-        installed: true,
-        message: 'Hooks from another copy of Agent Radar are installed. Remove them, then install again.',
-      };
+      return { installed: true, message: 'The installed hooks are out of date. Turn Precise mode off, then on again.' };
     }
     return { installed: true, message: extra ?? listenProblem };
   }
 
+  // No path is given: it would carry the user's name to the window.
   const backupNote = (backupPath?: string): string =>
-    backupPath ? ` Your previous settings were saved to ${backupPath}.` : '';
+    backupPath ? " Your previous settings were saved in Agent Radar's data folder, under backups." : '';
 
   const controls: PreciseMode['controls'] = {
     async state() {
@@ -212,6 +213,8 @@ export function createPreciseMode(options: PreciseOptions): PreciseMode {
 
     async install() {
       let config = loadConfig();
+      // A port that would not open last time is not tried again.
+      if (config && listenProblem) config = null;
       if (!config) {
         config = { port: await findPort(), token: crypto.randomBytes(24).toString('base64url') };
         try {
@@ -244,6 +247,13 @@ export function createPreciseMode(options: PreciseOptions): PreciseMode {
         return { ...currentState(), message: 'Claude Code settings could not be changed. Nothing was removed.' };
       }
       await close();
+      // Forget the port and token, so the next install starts clean.
+      try {
+        fs.rmSync(configPath, { force: true });
+      } catch {
+        // Not important.
+      }
+      listenProblem = undefined;
       return currentState(
         result.changed ? `Precise mode is off. Your other hooks were not touched.${backupNote(result.backupPath)}` : undefined,
       );
@@ -290,9 +300,8 @@ export function createPreciseMode(options: PreciseOptions): PreciseMode {
       sink = target;
       const past = loadPastEvents(startOptions.since);
       if (past.length) target.emit(past);
-      const state = currentState();
       const config = loadConfig();
-      if (state.installed && config) await listen(config);
+      if (config && currentState().installed) await listen(config);
     },
     async stop(): Promise<void> {
       sink = null;

@@ -99,12 +99,14 @@ export class SynthSession {
   private counter = 0;
   private context: number;
   private lastUuid: string | null = null;
-  private readonly pendingReturn: { parent: SynthSession; id: string } | undefined;
+  private readonly pendingReturn: { parent: SynthSession; id: string; later: boolean } | undefined;
+  /** Finished subagents of a fleet whose results have not been written yet. */
+  private homecoming: Array<{ t: number; id: string; agentId: string | undefined; text: string }> = [];
   private readonly depth: number;
 
   constructor(
     readonly options: SynthOptions,
-    launch?: { parent: SynthSession; id: string; sub: SubagentOptions },
+    launch?: { parent: SynthSession; id: string; sub: SubagentOptions; later?: boolean },
   ) {
     this.now = options.start;
     this.context = options.context ?? 18_000;
@@ -114,7 +116,9 @@ export class SynthSession {
       this.seed = `${launch.parent.seed}/${launch.id}`;
       this.sessionId = launch.parent.sessionId;
       this.agentId = hex(this.seed, 17);
-      if (!launch.sub.background) this.pendingReturn = { parent: launch.parent, id: launch.id };
+      if (!launch.sub.background) {
+        this.pendingReturn = { parent: launch.parent, id: launch.id, later: launch.later === true };
+      }
       this.meta = {
         agentType: launch.sub.agentType ?? 'general-purpose',
         isBuiltIn: true,
@@ -133,6 +137,11 @@ export class SynthSession {
 
   get flight(): string {
     return flightKey(this.sessionId, this.agentId);
+  }
+
+  /** Tokens in the context window now. */
+  get contextTokens(): number {
+    return this.context;
   }
 
   private get model(): string {
@@ -173,6 +182,11 @@ export class SynthSession {
     return this.user(text, extra);
   }
 
+  /** A slash command that Claude Code handles by itself. The session exists, and no turn starts. */
+  slash(command = '/clear'): this {
+    return this.user(`<command-name>${command}</command-name>`, {});
+  }
+
   /** A finished turn: a closing message, the stop hook, and the CLI's summary. */
   end(text = 'Done.'): this {
     this.response([{ type: 'text', text }], 'end_turn');
@@ -195,7 +209,9 @@ export class SynthSession {
   private finished(text: string): this {
     if (this.meta) this.meta['finished'] = true;
     const back = this.pendingReturn;
-    if (back) {
+    if (back?.later) {
+      back.parent.homecoming.push({ t: this.now + 200, id: back.id, agentId: this.agentId, text });
+    } else if (back) {
       back.parent.at(this.now + 200);
       back.parent.result(back.id, {
         toolUseResult: { status: 'completed', agentId: this.agentId, content: [{ type: 'text', text }] },
@@ -351,6 +367,47 @@ export class SynthSession {
     return child.prompt('A made-up task');
   }
 
+  /**
+   * Launch several subagents from one response, as Claude Code does when it
+   * fans work out. They run side by side and may be built in any order. Call
+   * `collect` once every one has finished.
+   */
+  subagents(subs: readonly SubagentOptions[], gapSeconds = 0.4): SynthSession[] {
+    const stem = `${this.seed}#${this.counter}`;
+    const launches = subs.map((sub, i) => ({ sub, id: `toolu_${hex(`${stem}.${i}`, 22)}` }));
+    const first = this.now;
+    this.context += 300 * subs.length;
+    this.response(
+      launches.map(({ sub, id }) => ({
+        type: 'tool_use',
+        id,
+        name: 'Agent',
+        input: { description: sub.description, subagent_type: sub.agentType ?? 'general-purpose', prompt: 'A made-up task' },
+      })),
+      'tool_use',
+      gapSeconds,
+    );
+    const fleet = launches.map(({ sub, id }, i) => {
+      const start = first + Math.round((i + 1) * gapSeconds * 1000) + 300;
+      return new SynthSession(
+        { ...this.options, start, cwd: sub.cwd ?? this.options.cwd, model: sub.model ?? this.options.model, context: 9_000 },
+        { parent: this, id, sub, later: true },
+      ).prompt('A made-up task');
+    });
+    this.children.push(...fleet);
+    return fleet;
+  }
+
+  /** Write the results of a fleet launched with `subagents`, in the order they came home. */
+  collect(): this {
+    const home = this.homecoming.sort((a, b) => a.t - b.t);
+    this.homecoming = [];
+    for (const { t, id, agentId, text } of home) {
+      this.at(t).result(id, { toolUseResult: { status: 'completed', agentId, content: [{ type: 'text', text }] } });
+    }
+    return this;
+  }
+
   // ---------------------------------------------------------- everything else ----
 
   compact(after = 24_000): this {
@@ -412,11 +469,11 @@ export class SynthSession {
   }
 
   /** One response, one line per block, repeating id and usage as the real files do. */
-  private response(blocks: JsonObject[], stop: string | null): this {
+  private response(blocks: JsonObject[], stop: string | null, gapSeconds = 0.4): this {
     const id = this.nextId('msg');
     const output = 180;
     for (const block of blocks) {
-      this.now += 400;
+      this.now += Math.round(gapSeconds * 1000);
       this.push('assistant', {
         message: {
           id,

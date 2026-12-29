@@ -105,3 +105,10 @@ shows a person answered, the past is corrected to a known wait.
 A session started inside another project's folder is not folded into it. The
 path cannot say whether the outer folder is a repository or a folder of them.
 Its files go to the deepest known project that contains them.
+
+## The demo is read by the real reader
+
+The demo day is written as made-up Claude Code lines and hook notices, then
+played through the same translators as live data as each moment comes. A fault
+in the reader or the flight states therefore shows in the demo too. Opening an
+earlier day in replay continues the same demo day rather than starting it again.

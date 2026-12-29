@@ -204,6 +204,7 @@ const SAMPLES = CLIP_SECONDS * 20;
 
 /** Height of the band the chart draws across its top during a ground stop. */
 const BAND = 32;
+const NEARLY_WHOLE = 1.3;
 
 /** Plan the whole move up front, so it can ease into things before they happen. */
 function planCamera(renderer: ChartRenderer, spec: ClipSpec): (at: number) => Camera {
@@ -251,8 +252,11 @@ function wideFrame(renderer: ChartRenderer, spec: ClipSpec, inset: number): (pus
   const height = CHART_H - inset;
   const cameras: Camera[] = [];
   for (let i = 0; i <= 30; i++) cameras.push(renderer.fit(spec.history, frameTime(spec.range, i, 30), LAYOUT_W, height));
-  const all = unionCamera(cameras, LAYOUT_W, height);
   const home = renderer.home(LAYOUT_W, height);
+  const traffic = unionCamera(cameras, LAYOUT_W, height);
+  // Nearly the whole chart is worse than the whole chart: it slices an airfield
+  // off one edge to gain nothing.
+  const all = traffic.zoom < home.zoom * NEARLY_WHOLE ? home : traffic;
   return (push) => {
     const c = clampCamera({ ...all, zoom: all.zoom * push }, home, LAYOUT_W, height);
     return { ...c, y: c.y - inset / 2 / c.zoom };

@@ -278,7 +278,7 @@ export function Timeline() {
         <button
           className="button"
           aria-expanded={exporting}
-          disabled={s.history.flights.size === 0 && !exporting}
+          disabled={exporting || s.history.flights.size === 0}
           onMouseDown={keepFocus}
           onClick={() => setExporting(true)}
         >

@@ -28,11 +28,10 @@ export interface ClipResult {
 
 const H264 = ['avc1.64002A', 'avc1.4D402A', 'avc1.42E02A'];
 const VP9 = ['vp09.00.41.08'];
-/** The software encoder takes a few seconds longer and keeps the dark flat tints much closer to the original. */
-const ENCODERS: readonly HardwareAcceleration[] = ['prefer-software', 'no-preference'];
 /**
  * About 7 MB for a clip, light enough to post. The chart is flat tints and thin
- * lines, which hold up at this rate; doubling it changes nothing you can see.
+ * lines, which hold up at this rate. Five times as much measured 2 to 3 dB better in
+ * the dark tints, which is not worth a 30 MB file.
  */
 const BITRATE = 4_000_000;
 /** Whole pictures are the heaviest frames. A 15-second clip needs few places to seek to. */
@@ -47,7 +46,7 @@ export async function findFormat(): Promise<ClipFormat | null> {
     [VP9, 'webm', 'VP9'],
   ] as const) {
     for (const fps of [60, 30]) {
-      for (const { codec, hardwareAcceleration } of codecs.flatMap((c) => ENCODERS.map((e) => ({ codec: c, hardwareAcceleration: e })))) {
+      for (const codec of codecs) {
         const config: VideoEncoderConfig = {
           codec,
           width: CLIP_WIDTH,
@@ -55,7 +54,6 @@ export async function findFormat(): Promise<ClipFormat | null> {
           bitrate: BITRATE,
           framerate: fps,
           latencyMode: 'quality',
-          hardwareAcceleration,
           ...(container === 'mp4' ? { avc: { format: 'avc' as const } } : {}),
         };
         try {

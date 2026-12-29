@@ -206,7 +206,8 @@ export function Timeline() {
             <button
               key={r}
               aria-pressed={!live && rate === r}
-              title={`Replay at ${r}x`}
+              disabled={live}
+              title={live ? 'Step back in time to replay faster' : `Replay at ${r}x`}
               onMouseDown={keepFocus}
               onClick={() => changeRate(r)}
             >
@@ -273,15 +274,17 @@ export function Timeline() {
         <DayMenu t={t} loading={loadingDay} onPick={(d) => void openDay(d)} />
       </div>
 
-      <button
-        className="tl-export"
-        aria-expanded={exporting}
-        disabled={s.history.flights.size === 0 && !exporting}
-        onMouseDown={keepFocus}
-        onClick={() => setExporting(true)}
-      >
-        Export clip
-      </button>
+      <div className="tl-export">
+        <button
+          className="button"
+          aria-expanded={exporting}
+          disabled={s.history.flights.size === 0 && !exporting}
+          onMouseDown={keepFocus}
+          onClick={() => setExporting(true)}
+        >
+          Export clip
+        </button>
+      </div>
 
       {exporting && (
         <ExportPanel

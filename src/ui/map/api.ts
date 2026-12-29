@@ -40,6 +40,8 @@ export interface Frame {
   hovered?: string | null;
   /** Insets (CSS px) covered by panels, so labels and framing avoid them. */
   inset?: { left: number; right: number; top: number; bottom: number };
+  /** Viewing time in ms, for motion that belongs to the viewer and not the traffic, such as the range ring. Defaults to `t`. */
+  viewT?: number;
   /** Hold the range ring still, for people who prefer reduced motion. */
   still?: boolean;
 }

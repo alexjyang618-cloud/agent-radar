@@ -28,8 +28,15 @@ export interface ClipResult {
 
 const H264 = ['avc1.64002A', 'avc1.4D402A', 'avc1.42E02A'];
 const VP9 = ['vp09.00.41.08'];
-/** Hairlines and small type smear below this. */
-const BITRATE = 20_000_000;
+/** The software encoder takes a few seconds longer and keeps the dark flat tints much closer to the original. */
+const ENCODERS: readonly HardwareAcceleration[] = ['prefer-software', 'no-preference'];
+/**
+ * About 7 MB for a clip, light enough to post. The chart is flat tints and thin
+ * lines, which hold up at this rate; doubling it changes nothing you can see.
+ */
+const BITRATE = 4_000_000;
+/** Whole pictures are the heaviest frames. A 15-second clip needs few places to seek to. */
+const KEY_SECONDS = 5;
 const QUEUE = 8;
 
 /** The best format this machine can encode, or null if it can do none. */
@@ -40,7 +47,7 @@ export async function findFormat(): Promise<ClipFormat | null> {
     [VP9, 'webm', 'VP9'],
   ] as const) {
     for (const fps of [60, 30]) {
-      for (const codec of codecs) {
+      for (const { codec, hardwareAcceleration } of codecs.flatMap((c) => ENCODERS.map((e) => ({ codec: c, hardwareAcceleration: e })))) {
         const config: VideoEncoderConfig = {
           codec,
           width: CLIP_WIDTH,
@@ -48,6 +55,7 @@ export async function findFormat(): Promise<ClipFormat | null> {
           bitrate: BITRATE,
           framerate: fps,
           latencyMode: 'quality',
+          hardwareAcceleration,
           ...(container === 'mp4' ? { avc: { format: 'avc' as const } } : {}),
         };
         try {
@@ -97,11 +105,13 @@ export async function encodeClip(
         })
       : new WebmMuxer({ target: new WebmTarget(), video: { codec: 'V_VP9', ...size, frameRate: format.fps } });
 
+  let encoded = 0;
   let failure: unknown = null;
   const encoder = new VideoEncoder({
     output: (chunk, meta) => {
       try {
         muxer.addVideoChunk(chunk, meta);
+        encoded++;
       } catch (e) {
         failure ??= e;
       }
@@ -123,13 +133,15 @@ export async function encodeClip(
       composer.draw(ctx, i / frames, CLIP_SCALE);
       const at = (n: number) => Math.round((n * 1_000_000) / format.fps);
       const frame = new VideoFrame(canvas, { timestamp: at(i), duration: at(i + 1) - at(i) });
-      encoder.encode(frame, { keyFrame: i % (format.fps * 2) === 0 });
+      encoder.encode(frame, { keyFrame: i % (format.fps * KEY_SECONDS) === 0 });
       frame.close();
-      onFrame(i + 1, frames, canvas);
+      // Counted when they come out of the encoder, not when they go in.
+      onFrame(encoded, frames, canvas);
       do await breathe();
       while (encoder.encodeQueueSize > QUEUE && !failure && !signal.aborted);
     }
     await encoder.flush();
+    onFrame(encoded, frames, canvas);
     signal.throwIfAborted();
     if (failure) throw failure;
     muxer.finalize();

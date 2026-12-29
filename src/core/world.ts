@@ -735,10 +735,17 @@ export function quietDeadline(h: History, from: number, limit: number): number {
 
 function runningAt(rec: FlightRecord, t: number): FlightView['running'] {
   const out: FlightView['running'] = [];
-  // Work items are in start order. Recent ones are near the end.
-  for (let i = rec.work.length - 1; i >= 0; i--) {
+  // Work items are in start order. Jump to the last one begun by `t`, so asking
+  // about an early moment of a long flight does not walk back from its end.
+  let lo = 0;
+  let hi = rec.work.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (rec.work[mid]!.t0 <= t) lo = mid + 1;
+    else hi = mid;
+  }
+  for (let i = lo - 1; i >= 0; i--) {
     const w = rec.work[i]!;
-    if (w.t0 > t) continue;
     if (t - w.t0 > TUNING.lostAfterBusyMs * 3) break;
     if (w.t1 === undefined || w.t1 > t) out.push({ tool: w.tool, since: w.t0, place: w.place });
     if (out.length >= 8) break;

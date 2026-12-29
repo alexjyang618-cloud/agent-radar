@@ -75,23 +75,29 @@ export function ExportPanel({ onRange, onClose }: ExportPanelProps) {
     return () => clearTimeout(id);
   }, [replay, working, phase.kind]);
 
-  const rec = s.selected ? s.history.flights.get(s.selected) : undefined;
-  const follow = rec && followSelected ? rec.key : null;
+  const selected = s.selected ? s.history.flights.get(s.selected) : undefined;
+  const follow = selected && followSelected ? selected.key : null;
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const range = useMemo(() => clipRange(anchor, rate, earliest, Date.now()), [anchor, rate, s.epoch]);
-  const spec: ClipSpec = useMemo(
-    () => ({ history: s.history, range, rate, follow, showNames, demo: s.mode === 'demo', since: s.status?.since ?? range.from }),
-    [s.history, range, rate, follow, showNames, s.mode, s.status?.since],
+  const wanted = useMemo(() => clipRange(anchor, rate, earliest, Date.now()), [anchor, rate, s.epoch]);
+  const next: ClipSpec = useMemo(
+    () => ({ history: s.history, range: wanted, rate, follow, showNames, demo: s.mode === 'demo', since: s.status?.since ?? wanted.from }),
+    [s.history, wanted, rate, follow, showNames, s.mode, s.status?.since],
   );
+
+  // From the moment export starts until an option changes, the panel is about
+  // that one clip. New events, the playhead and the selection do not touch it.
+  const settled = useRef({ spec: next, rec: selected });
+  if (phase.kind === 'ready') settled.current = { spec: next, rec: selected };
+  const { spec, rec } = settled.current;
+  const { range } = spec;
 
   useEffect(() => onRange(range), [range, onRange]);
 
-  // Changing what the clip shows makes the last result old news.
-  useEffect(() => {
-    if (!working) setPhase({ kind: 'ready' });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [spec]);
+  const choose = (change: () => void) => {
+    change();
+    setPhase({ kind: 'ready' });
+  };
 
   // The preview is the clip: the same composer, drawn small, looping.
   useEffect(() => {
@@ -162,6 +168,7 @@ export function ExportPanel({ onRange, onClose }: ExportPanelProps) {
 
   const dismiss = useRef(onClose);
   dismiss.current = () => {
+    // The first Escape stops the work, the next closes the panel.
     if (phase.kind === 'working') abort.current?.abort();
     else if (phase.kind !== 'saving') onClose();
   };
@@ -188,6 +195,7 @@ export function ExportPanel({ onRange, onClose }: ExportPanelProps) {
         aria-label="Preview of the clip"
       />
       <div className="xp-side">
+        <button className="close" aria-label="Close" title="Close (Esc)" disabled={phase.kind === 'saving'} onClick={onClose} />
         <h2>Export a 15-second clip</h2>
         <p className="xp-when mono">
           {when}
@@ -203,7 +211,7 @@ export function ExportPanel({ onRange, onClose }: ExportPanelProps) {
                 name="clip-speed"
                 checked={rate === c.rate}
                 disabled={!fits(c.rate)}
-                onChange={() => setRate(c.rate)}
+                onChange={() => choose(() => setRate(c.rate))}
               />
               <span className="mono xp-rate">{c.rate}x</span>
               <span>{c.covers}</span>
@@ -215,13 +223,13 @@ export function ExportPanel({ onRange, onClose }: ExportPanelProps) {
           <fieldset disabled={working}>
             <legend>Camera</legend>
             <label className="xp-row">
-              <input type="radio" name="clip-camera" checked={followSelected} onChange={() => setFollowSelected(true)} />
+              <input type="radio" name="clip-camera" checked={followSelected} onChange={() => choose(() => setFollowSelected(true))} />
               <span>
                 Follow <span className="mono">{rec.callsign}</span>
               </span>
             </label>
             <label className="xp-row">
-              <input type="radio" name="clip-camera" checked={!followSelected} onChange={() => setFollowSelected(false)} />
+              <input type="radio" name="clip-camera" checked={!followSelected} onChange={() => choose(() => setFollowSelected(false))} />
               <span>All traffic</span>
             </label>
           </fieldset>
@@ -230,7 +238,7 @@ export function ExportPanel({ onRange, onClose }: ExportPanelProps) {
         <fieldset disabled={working}>
           <legend>Names</legend>
           <label className="xp-row">
-            <input type="checkbox" checked={showNames} onChange={(e) => setShowNames(e.target.checked)} />
+            <input type="checkbox" checked={showNames} onChange={() => choose(() => setShowNames(!showNames))} />
             <span>Show real project and file names</span>
           </label>
         </fieldset>
@@ -240,15 +248,27 @@ export function ExportPanel({ onRange, onClose }: ExportPanelProps) {
             <Status phase={phase} format={format} />
           </p>
           <div className="xp-actions">
-            <button className="xp-main" disabled={working || !format || format === 'checking'} onClick={() => {
-              if (phase.kind === 'unsaved') void save(phase.name, phase.result);
-              else void start();
-            }}>
-              {phase.kind === 'unsaved' ? 'Save clip' : phase.kind === 'saved' ? 'Export again' : 'Export clip'}
-            </button>
-            <button disabled={phase.kind === 'saving'} onClick={() => dismiss.current()}>
-              {phase.kind === 'working' ? 'Cancel' : 'Close'}
-            </button>
+            {phase.kind === 'saved' ? (
+              <button className="button" onClick={() => setPhase({ kind: 'ready' })}>
+                New clip
+              </button>
+            ) : (
+              <button
+                className="button button-primary"
+                disabled={working || !format || format === 'checking'}
+                onClick={() => {
+                  if (phase.kind === 'unsaved') void save(phase.name, phase.result);
+                  else void start();
+                }}
+              >
+                {phase.kind === 'unsaved' ? 'Save clip' : 'Export clip'}
+              </button>
+            )}
+            {phase.kind === 'working' && (
+              <button className="button" onClick={() => abort.current?.abort()}>
+                Cancel
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -267,10 +287,10 @@ function Status({ phase, format }: { phase: Phase; format: ClipFormat | null | '
     case 'saving':
       return <>Saving</>;
     case 'saved':
-      // The save dialog does not report a changed name, so this only claims the one suggested.
       return (
         <>
-          Clip saved, {megabytes(phase.result.bytes.length)}. Suggested name: <span className="mono xp-file">{phase.name}</span>
+          Clip saved, {megabytes(phase.result.bytes.length)}
+          <span className="mono xp-file">{phase.name}</span>
         </>
       );
     case 'unsaved':

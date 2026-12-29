@@ -77,6 +77,8 @@ export function createComposer(renderer: ChartRenderer, spec: ClipSpec, p: Palet
         dpr: scale,
         history: spec.history,
         t,
+        // The ring keeps its own slow time, however fast the replay runs.
+        viewT: at * CLIP_SECONDS * 1000,
         camera: camera(at),
         naming,
         selected: spec.follow,

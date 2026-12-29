@@ -50,7 +50,9 @@ export function TitleBar() {
 
       <div className="titlebar-counts mono" aria-live="polite">
         {holding > 0 && <span className="count count-amber">{holding} HOLDING</span>}
-        {diverted + lost > 0 && <span className="count count-red">{diverted + lost} DOWN</span>}
+        {diverted > 0 && <span className="count count-red">{diverted} DIVERTED</span>}
+        {/* Lost contact is a guess, so it is not shown in red. */}
+        {lost > 0 && <span className="count">{lost} NO CONTACT</span>}
         <span className="count">{airborne} AIRBORNE</span>
       </div>
 

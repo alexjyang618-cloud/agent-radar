@@ -85,9 +85,8 @@ function build(h: History, rec: FlightRecord): Segment[] {
     cuts.add(a + TUNING.lostAfterBusyMs + 1);
     cuts.add(a + TUNING.holdAbandonedMs + 1);
     // Inside a long gap the limit also moves when a running tool stops counting.
-    for (let k = rec.work.length - 1; k >= 0; k--) {
+    for (let k = workStartedBy(rec, next); k >= 0; k--) {
       const w = rec.work[k]!;
-      if (w.t0 > next) continue;
       if (a - w.t0 > horizon) break;
       if (w.t1 !== undefined && w.t1 > a && w.t1 < next) cuts.add(w.t1 + 1);
       if (w.t0 + horizon > a && w.t0 + horizon < next) cuts.add(w.t0 + horizon + 1);
@@ -106,6 +105,18 @@ function build(h: History, rec: FlightRecord): Segment[] {
     out.push({ from, to: Infinity, status: view.status });
   }
   return out;
+}
+
+/** Index of the last work item begun by `t`. Work is kept in start order, so a long flight need not be scanned from its end. */
+function workStartedBy(rec: FlightRecord, t: number): number {
+  let lo = 0;
+  let hi = rec.work.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (rec.work[mid]!.t0 <= t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo - 1;
 }
 
 /** Times this flight's subagents, at any depth, were heard or changed status; and its own. */

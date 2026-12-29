@@ -41,11 +41,11 @@ export interface Scene {
   sheet: { x0: number; y0: number; x1: number; y1: number };
 }
 
-/** Eight sides, then the same eight further out. */
+/** Eight sides, then the same eight further out, twice. */
 const SIDES: ReadonlyArray<readonly [number, number]> = [
   [0.78, -0.78], [0.78, 0.78], [-0.78, -0.78], [-0.78, 0.78], [1, 0], [-1, 0], [0, -1], [0, 1],
 ];
-const SPOTS = SIDES.length * 2;
+const SPOTS = SIDES.length * 3;
 
 /** The side that points most nearly along (dx, dy). */
 export function sideTowards(dx: number, dy: number): number {
@@ -65,7 +65,7 @@ export function sideTowards(dx: number, dy: number): number {
 /** Top left of the block for a spot, relative to the aircraft. */
 export function spotOffset(spot: number, r: number, w: number, h: number, near = false): Point {
   const [sx, sy] = SIDES[Math.max(0, spot) % SIDES.length]!;
-  const reach = near ? r * 0.8 + 1 : r + (spot >= SIDES.length ? 24 : 6);
+  const reach = near ? r * 0.8 + 1 : r + [6, 24, 46][Math.floor(Math.max(0, spot) / SIDES.length)]!;
   const x = sx * reach + (sx > 0 ? 0 : sx < 0 ? -w : -w / 2);
   const y = sy * reach + (sy === 0 ? -h / 2 : sy > 0 ? (sx === 0 ? 0 : -h * 0.25) : sx === 0 ? -h : -h * 0.75);
   return { x, y };
@@ -101,6 +101,19 @@ function settle(before: Layout | null, scene: Scene): Layout {
       }
       for (const f of scene.fixed) sum += overlap(x, y, w, h, f.x, f.y, f.w, f.h) * 1.5;
       for (const f of scene.soft) sum += overlap(x, y, w, h, f.x, f.y, f.w, f.h) * 0.5;
+      if (spot >= SIDES.length) {
+        // A leader should not run through anything either.
+        const lx = Math.min(x + w, Math.max(x, it.x)) - it.x;
+        const ly = Math.min(y + h, Math.max(y, it.y)) - it.y;
+        for (const f of [0.45, 0.7, 0.95]) {
+          const px = it.x + lx * f;
+          const py = it.y + ly * f;
+          const on = (b: { x: number; y: number; w: number; h: number }) => px > b.x && px < b.x + b.w && py > b.y && py < b.y + b.h;
+          for (const b of placed) if (on(b)) sum += 90;
+          for (const b of scene.fixed) if (on(b)) sum += 90;
+          for (const o of scene.items) if (o !== it && Math.abs(o.x - px) < o.r && Math.abs(o.y - py) < o.r) sum += 90;
+        }
+      }
       const { x0, y0, x1, y1 } = scene.sheet;
       if (x < x0 || y < y0 || x + w > x1 || y + h > y1) sum += (w * h - overlap(x, y, w, h, x0, y0, x1 - x0, y1 - y0)) * 3;
       return sum;
@@ -110,12 +123,13 @@ function settle(before: Layout | null, scene: Scene): Layout {
     let least = cost(spot);
     if (least > 0) {
       // Only leave for somewhere clearly better.
-      const margin = had === undefined ? 0 : 60 + least * 0.35;
+      const margin = had === undefined ? 0 : 30 + least * 0.25;
       let limit = least - margin;
       const spots = it.near ? SIDES.length : SPOTS;
       for (let k = 0; k < spots; k++) {
-        const s = k < 8 ? (it.prefer + k) % 8 : 8 + ((it.prefer + k) % 8);
-        const v = cost(s) + (k >= 8 ? 40 : 0);
+        const ring = Math.floor(k / 8);
+        const s = ring * 8 + ((it.prefer + k) % 8);
+        const v = cost(s) + ring * 40;
         if (v < limit) {
           limit = v;
           least = v;

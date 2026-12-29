@@ -19,7 +19,7 @@
 
 import type { Place } from '../events';
 import { hashText } from '../chart/noise';
-import { ALTERNATES, letteringBox, outward, standAt, stationAt, STATIONS, waypointAt, type Field, type Point } from '../chart/sites';
+import { ALTERNATES, letteringBox, offSheet, outward, standAt, stationsAt, waypointAt, type Field, type Point } from '../chart/sites';
 import { airportIdForPlace, flightAt, isVisible, TUNING, type FlightRecord, type History, type StatusEntry, type TrackPoint } from '../world';
 import {
   Builder,
@@ -135,7 +135,9 @@ const RINGS: ReadonlyArray<readonly [number, number]> = [
   [38, 10],
   [56, 15],
 ];
-const STATION_RADIUS = 18;
+const STATION_RADIUS = 20;
+/** Wide enough for three abreast to be told apart from afar. */
+const SHARED_RADIUS = 30;
 
 const smooth = (f: number): number => {
   const x = Math.min(1, Math.max(0, f));
@@ -552,10 +554,14 @@ export class Motion {
       let ring = 0;
       while (berth >= RINGS[ring]![1]) berth -= RINGS[ring++]![1];
       const [r, room] = RINGS[ring]!;
-      const at = p ?? stationAt(f, 0);
+      const at = p ?? stationsAt(f, false)[0]!;
       const out = outward(f, at);
+      const c = { x: at.x + out.x * 24, y: at.y + out.y * 24 };
+      // Beside the edge of the sheet the rings move in, so that none are cut off.
+      const over = offSheet(c, 62);
+      const from = Math.atan2(500 - c.y, 790 - c.x);
       return {
-        berth: { x: at.x + out.x * 24, y: at.y + out.y * 24, r: r + Math.floor(n / 30) * 9, phase: ((berth * 2 + ring) * Math.PI) / room },
+        berth: { x: c.x + Math.cos(from) * over, y: c.y + Math.sin(from) * over, r: r + Math.floor(n / 30) * 9, phase: ((berth * 2 + ring) * Math.PI) / room },
         airport,
       };
     }
@@ -563,13 +569,38 @@ export class Motion {
     if (p) {
       const out = outward(f, p);
       const wide = Math.floor(n / 3) % 3;
-      return { berth: { x: p.x + out.x * wide * 9, y: p.y + out.y * wide * 9, r: FLY.radius + wide * 13, phase: ((n % 3) * TAU) / 3 + wide }, airport };
+      const shift = 8 + wide * 9;
+      return { berth: { x: p.x + out.x * shift, y: p.y + out.y * shift, r: SHARED_RADIUS + wide * 22, phase: ((n % 3) * TAU) / 3 + wide }, airport };
     }
     // Nowhere in particular at this field: a station of its own.
-    const clear = STATIONS.map((_, i) => stationAt(f, i)).filter((s) => this.lettered(s, STATION_RADIUS + 6, when) === 0);
-    const from = airport === `project:${rec.project.key}` ? n : n + (hashText(rec.project.key) % 5);
-    const s = clear.length > 0 && from < clear.length ? clear[from]! : stationAt(f, from);
+    const abroad = !airport.startsWith('project:');
+    const all = stationsAt(f, abroad);
+    const clear = all.filter((s) => this.lettered(s, STATION_RADIUS + 6, when) === 0);
+    const from = abroad ? this.before(rec, airport, when) : n;
+    const s = (clear.length > 0 ? clear : all)[from % (clear.length || all.length)]!;
     return { berth: { ...s, r: STATION_RADIUS, phase: n * GOLDEN }, airport };
+  }
+
+  /** How many other flights were already at an overseas airport, so that each takes the next circle. */
+  private before(rec: FlightRecord, airport: string, when: number): number {
+    const arrived = (r: FlightRecord): number => {
+      let at = Infinity;
+      for (const p of r.track) {
+        if (p.t > when) break;
+        if (airportIdForPlace(p.place, r.project) !== airport) at = Infinity;
+        else if (at === Infinity) at = p.t;
+      }
+      return at;
+    };
+    const mine = arrived(rec);
+    let n = 0;
+    for (const o of this.history.flights.values()) {
+      if (o === rec || o.parent || o.openedAt > when) continue;
+      const at = arrived(o);
+      if (at > mine || (at === mine && o.key > rec.key) || at === Infinity) continue;
+      if (flightAt(this.history, o, when)?.status === 'airborne') n++;
+    }
+    return n;
   }
 
   /** How many airports' lettering a circle would cross, of those on the chart at `when`. */
@@ -596,7 +627,7 @@ export class Motion {
         let cost = ahead * 0.03 + (turn === 1 ? 0 : 0.1);
         for (let k = 0; k < 20; k++) {
           pointAt(path, path.loopFrom + ((path.length - path.loopFrom) * k) / 20, q);
-          cost += this.lettered(q, 13, when);
+          cost += this.lettered(q, 13, when) + (offSheet(q) > 0 ? 1 : 0);
         }
         if (cost < least) {
           least = cost;

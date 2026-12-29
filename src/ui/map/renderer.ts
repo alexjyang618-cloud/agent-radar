@@ -162,8 +162,8 @@ class Renderer implements ChartRenderer {
     this.drawBlocks(ctx, blocksIn, craft, f, motion);
 
     if (world.groundStop) drawGroundStop(ctx, v, this.c, world.groundStop);
-    drawTitle(ctx, v, this.c, isDemo(history));
     drawMargin(ctx, v, this.c);
+    drawTitle(ctx, v, this.c, isDemo(history));
   }
 
   // ----------------------------------------------------------- the chart --

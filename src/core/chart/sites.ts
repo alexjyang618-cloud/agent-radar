@@ -168,35 +168,64 @@ export function standAt(f: Field, slot: number): Stand {
   return { x: f.x + c * along - s * offset, y: f.y + s * along + c * offset, heading: f.runway - Math.PI / 2, offset, along };
 }
 
-/** Round the far side of the field from its name, spread out from the first. */
-const RING: ReadonlyArray<readonly [number, number]> = [
-  [130, 72], [-130, 72], [80, 74], [-80, 74], [156, 100], [-156, 100], [105, 100], [-105, 100],
-];
+/** The chart as printed, less a little so that traffic keeps off the neatline. */
+const AIR = { x0: -6, y0: 2, x1: 1574, y1: 990 } as const;
 
-/** Waypoint `i` (in first-seen order) of an airport. */
-export function waypointAt(id: string, f: Field, i: number): Point {
-  const [angle, reach] = RING[i % 8]!;
-  const lap = Math.floor(i / 8);
-  const h = hashText(`${id}#${i}`);
-  const d = away(f, angle + (h % 9) - 4 + lap * 11);
-  const r = reach + ((h >>> 4) % 9) - 4 + lap * 46;
-  return { x: f.x + d.x * r, y: f.y + d.y * r };
+/** How far outside the printed chart a point is, 0 when inside. */
+export function offSheet(p: Point, room = 0): number {
+  return Math.max(0, AIR.x0 + room - p.x, p.x + room - AIR.x1, AIR.y0 + room - p.y, p.y + room - AIR.y1);
 }
+
+type Spots = ReadonlyArray<readonly [number, number]>;
+
+/** Round the far side of the field from its name, then the corners beside it. */
+const RING: Spots = [
+  [130, 90], [-130, 90], [80, 92], [-80, 92], [156, 134], [-156, 134], [106, 134], [-106, 134], [52, 96], [-52, 96], [58, 142], [-58, 142],
+];
 
 /**
  * Where flights with nowhere in particular to be keep station: separate small
- * circles in an arc round the far side of the field, so that each has its own
- * air and its data block has room outside it.
+ * circles, each in its own air, with room outside for a data block.
  */
-export const STATIONS: ReadonlyArray<readonly [number, number]> = [
-  [180, 78], [128, 88], [-128, 88], [84, 98], [-84, 98], [154, 140], [-154, 140], [106, 146], [-106, 146], [180, 146],
+const STATIONS: Spots = [
+  [180, 98], [154, 172], [-154, 172], [105, 158], [-105, 158], [180, 172], [130, 190], [-130, 190], [66, 142], [-66, 142], [46, 112], [-46, 112],
 ];
 
-export function stationAt(f: Field, i: number): Point {
-  const [angle, reach] = STATIONS[i % STATIONS.length]!;
-  const d = away(f, angle);
-  const r = reach + Math.floor(i / STATIONS.length) * 24;
-  return { x: f.x + d.x * r, y: f.y + d.y * r };
+const NEIGHBOURS = SITES.filter((s) => s.group !== 'spare');
+const around = new Map<string, Point[]>();
+
+/** The spots of a pattern that are on the sheet, nearest choice first. */
+function spotsFor(f: Field, spots: Spots, room: number, scale = 1): Point[] {
+  const key = `${f.x},${f.y},${spots.length},${room},${scale}`;
+  let out = around.get(key);
+  if (!out) {
+    out = spots.map(([angle, reach]) => {
+      const d = away(f, angle);
+      return { x: f.x + d.x * reach * scale, y: f.y + d.y * reach * scale };
+    });
+    const inside = out.filter((p) => offSheet(p, room) === 0);
+    if (inside.length > 0) out = inside;
+    // Then those that are not over a neighbour, whether or not it is in use yet.
+    const crowded = (p: Point) => NEIGHBOURS.some((s) => (s.x !== f.x || s.y !== f.y) && (s.x - p.x) ** 2 + (s.y - p.y) ** 2 < 46 ** 2);
+    out = [...out.filter((p) => !crowded(p)), ...out.filter(crowded)];
+    around.set(key, out);
+  }
+  return out;
+}
+
+/** Waypoint `i` (in first-seen order) of an airport. */
+export function waypointAt(id: string, f: Field, i: number): Point {
+  const spots = spotsFor(f, RING, 14);
+  const p = spots[i % spots.length]!;
+  const lap = Math.floor(i / spots.length);
+  const h = hashText(`${id}#${i}`);
+  // A few units off the pattern, so fields do not all look stamped from one die.
+  return { x: p.x + (h % 9) - 4 + lap * 19, y: p.y + ((h >>> 4) % 9) - 4 + lap * 17 };
+}
+
+/** The circles waiting flights may use at a field, best first. Islands lie close, so theirs are tighter. */
+export function stationsAt(f: Field, abroad: boolean): Point[] {
+  return spotsFor(f, STATIONS, 24, abroad ? 0.74 : 1);
 }
 
 /** Outward from the field through a point. */

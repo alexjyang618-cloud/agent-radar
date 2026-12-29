@@ -1,0 +1,188 @@
+/*
+ * Agent Radar visual system. Read DESIGN.md before changing anything here.
+ * Every colour, size and duration in the app comes from this file.
+ */
+
+@font-face {
+  font-family: 'B612';
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url('./fonts/b612-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'B612';
+  font-style: italic;
+  font-weight: 400;
+  font-display: block;
+  src: url('./fonts/b612-latin-400-italic.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'B612';
+  font-style: normal;
+  font-weight: 700;
+  font-display: block;
+  src: url('./fonts/b612-latin-700-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'B612';
+  font-style: italic;
+  font-weight: 700;
+  font-display: block;
+  src: url('./fonts/b612-latin-700-italic.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'B612 Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url('./fonts/b612-mono-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'B612 Mono';
+  font-style: normal;
+  font-weight: 700;
+  font-display: block;
+  src: url('./fonts/b612-mono-latin-700-normal.woff2') format('woff2');
+}
+
+:root {
+  color-scheme: dark;
+
+  /* Ink: window chrome and panels. */
+  --ink-0: #050d11;
+  --ink-1: #08151a;
+  --ink-2: #0c1d23;
+
+  /* Chart: sea from deep to shallow, then land. */
+  --sea-0: #0a1c22;
+  --sea-1: #0d242b;
+  --sea-2: #112d35;
+  --land-0: #15302e;
+  --land-1: #1a3936;
+  --chart-line: #5f807d;
+  --chart-faint: #2c4a4c;
+
+  /* Ivory: aircraft and type. Three steps only. */
+  --ivory-0: #ede4cf;
+  --ivory-1: #b3ac99;
+  --ivory-2: #77827e;
+
+  /* Meaning. Amber needs you. Red failed. Nothing else is coloured. */
+  --amber: #ffb000;
+  --amber-dim: #7a5a12;
+  --red: #e5432f;
+  --red-dim: #6e2a22;
+
+  /* Hairlines, as ivory at low strength. */
+  --rule-0: rgb(237 228 207 / 0.08);
+  --rule-1: rgb(237 228 207 / 0.16);
+  --rule-2: rgb(237 228 207 / 0.34);
+
+  /* Type. Two families, seven sizes, a 4px baseline. */
+  --sans: 'B612', sans-serif;
+  --mono: 'B612 Mono', monospace;
+  --t-11: 11px;
+  --t-12: 12px;
+  --t-14: 14px;
+  --t-16: 16px;
+  --t-20: 20px;
+  --t-28: 28px;
+  --t-40: 40px;
+  --lh-11: 16px;
+  --lh-12: 16px;
+  --lh-14: 20px;
+  --lh-16: 24px;
+  --lh-20: 28px;
+  --lh-28: 32px;
+  --lh-40: 44px;
+
+  /* Space. Multiples of 4. */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-6: 24px;
+  --s-8: 32px;
+  --s-12: 48px;
+
+  /* Fixed chrome sizes. */
+  --titlebar-h: 40px;
+  --timeline-h: 56px;
+  --rail-w: 296px;
+  --panel-w: 344px;
+
+  /* Motion. Things move like instruments: quick, damped, never bouncy. */
+  --dur-1: 120ms;
+  --dur-2: 240ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--ink-0);
+  color: var(--ivory-0);
+  font-family: var(--sans);
+  font-size: var(--t-14);
+  line-height: var(--lh-14);
+  font-weight: 400;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow: hidden;
+  user-select: none;
+  cursor: default;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: default;
+}
+
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 1px solid var(--ivory-0);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--ivory-0);
+  color: var(--ink-0);
+}
+
+/* Numbers and codes are always mono and tabular. */
+.mono {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'zero' 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}

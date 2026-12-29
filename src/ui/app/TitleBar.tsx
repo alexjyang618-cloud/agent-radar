@@ -1,0 +1,60 @@
+import { clockTimeSeconds } from '../../core/words';
+import { chrome } from './bridge';
+import { useStore, useTick, useWorld, type View } from './store';
+
+const VIEWS: Array<{ id: View; label: string; key: string }> = [
+  { id: 'map', label: 'Map', key: 'M' },
+  { id: 'board', label: 'Board', key: 'B' },
+];
+
+/**
+ * The title bar is the window's drag handle and its instrument strip: what is
+ * showing, live or demo, what needs you, and the time.
+ */
+export function TitleBar() {
+  const s = useStore();
+  const world = useWorld(1);
+  useTick(1);
+  const { holding, diverted, lost, airborne } = world.counts;
+
+  return (
+    <header className="titlebar" data-desktop={chrome.isDesktop}>
+      <div className="titlebar-brand">Agent Radar</div>
+
+      <nav className="titlebar-views" aria-label="View">
+        {VIEWS.map((v) => (
+          <button
+            key={v.id}
+            className="titlebar-tab"
+            aria-pressed={s.view === v.id}
+            title={`${v.label} (${v.key})`}
+            onClick={() => s.setView(v.id)}
+          >
+            {v.label}
+          </button>
+        ))}
+      </nav>
+
+      <div className="titlebar-drag" />
+
+      <div className="titlebar-counts mono" aria-live="polite">
+        {holding > 0 && <span className="count count-amber">{holding} HOLDING</span>}
+        {diverted + lost > 0 && <span className="count count-red">{diverted + lost} DOWN</span>}
+        <span className="count">{airborne} AIRBORNE</span>
+      </div>
+
+      <div className="titlebar-mode" role="group" aria-label="Data">
+        <button className="titlebar-tab" aria-pressed={s.mode === 'live'} onClick={() => void s.setMode('live')}>
+          Live
+        </button>
+        <button className="titlebar-tab" aria-pressed={s.mode === 'demo'} onClick={() => void s.setMode('demo')}>
+          Demo
+        </button>
+      </div>
+
+      <time className="titlebar-clock mono" data-replay={!s.isLive()}>
+        {clockTimeSeconds(s.now())}
+      </time>
+    </header>
+  );
+}

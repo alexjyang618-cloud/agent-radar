@@ -1,0 +1,126 @@
+/**
+ * PLACEHOLDER traffic so the interface has something to draw while the real
+ * demo day is being written. It emits RadarEvents directly.
+ *
+ * The real demo day replaces this file. It must be a scripted, believable day
+ * that goes through the same pipeline as live data. Keep the export name.
+ */
+
+import type { Place, ProjectRef, RadarEvent } from '../../core/events';
+import type { SourceAdapter, SourceSink, SourceStartOptions } from '../types';
+
+const PROJECTS: ProjectRef[] = [
+  { key: 'demo-1', name: 'harbour-lights' },
+  { key: 'demo-2', name: 'tide-tables' },
+  { key: 'demo-3', name: 'kestrel-api' },
+];
+const AREAS = ['src', 'tests', 'docs', 'scripts', 'packages'];
+const MODELS = ['claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'];
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Build a few minutes of scripted events starting at `start`. */
+function script(start: number): RadarEvent[] {
+  const rand = mulberry32(7);
+  const out: RadarEvent[] = [];
+  const pick = <T>(list: readonly T[]): T => list[Math.floor(rand() * list.length)]!;
+  let idCounter = 0;
+
+  const fly = (flight: string, project: ProjectRef, from: number, seconds: number, used0: number) => {
+    let t = from;
+    let used = used0;
+    while (t < from + seconds * 1000) {
+      const roll = rand();
+      const place: Place =
+        roll < 0.72
+          ? { kind: 'project', project, area: pick(AREAS) }
+          : roll < 0.86
+            ? { kind: 'web', host: 'example.com' }
+            : roll < 0.94
+              ? { kind: 'mcp', server: pick(['notes', 'tracker']) }
+              : { kind: 'here' };
+      const id = `w${idCounter++}`;
+      const tool = place.kind === 'web' ? 'WebFetch' : place.kind === 'mcp' ? place.server : pick(['Read', 'Edit', 'Grep', 'Bash']);
+      out.push({ t, flight, source: 'demo', kind: 'work', id, tool, place });
+      const dur = 1500 + rand() * 7000;
+      out.push({ t: t + dur, flight, source: 'demo', kind: 'work-end', id, ok: rand() > 0.08 });
+      used += 1500 + rand() * 4000;
+      out.push({ t: t + dur, flight, source: 'demo', kind: 'fuel', used, window: 200_000, windowGuess: true });
+      t += dur + 500 + rand() * 4000;
+    }
+    return t;
+  };
+
+  PROJECTS.forEach((project, i) => {
+    const flight = `demo-main-${i}`;
+    const t0 = start + i * 9000;
+    out.push({ t: t0, flight, source: 'demo', kind: 'open', project, model: MODELS[i % MODELS.length], via: 'cli', title: 'Placeholder flight' });
+    out.push({ t: t0 + 1000, flight, source: 'demo', kind: 'prompt', origin: 'human' });
+    const end = fly(flight, project, t0 + 2000, 150 + i * 30, 30_000 + i * 40_000);
+    if (i === 1) {
+      out.push({ t: end, flight, source: 'demo', kind: 'hold', reason: 'permission', certainty: 'observed' });
+    } else if (i === 2) {
+      out.push({ t: end, flight, source: 'demo', kind: 'land', outcome: 'error', fault: 'server' });
+    } else {
+      out.push({ t: end, flight, source: 'demo', kind: 'land', outcome: 'done' });
+    }
+  });
+
+  // A small swarm from the first flight.
+  const parent = 'demo-main-0';
+  const launch = start + 30_000;
+  for (let k = 0; k < 6; k++) {
+    const flight = `${parent}/sub-${k}`;
+    const spawnId = `spawn-${k}`;
+    const t0 = launch + k * 700;
+    out.push({ t: t0, flight: parent, source: 'demo', kind: 'work', id: spawnId, tool: 'Agent', place: { kind: 'here' }, spawns: true });
+    out.push({ t: t0 + 200, flight, source: 'demo', kind: 'open', project: PROJECTS[0]!, parent, spawnId, model: 'claude-opus-5-6', agentType: 'general-purpose' });
+    out.push({ t: t0 + 300, flight, source: 'demo', kind: 'prompt', origin: 'auto' });
+    const end = fly(flight, PROJECTS[0]!, t0 + 800, 40 + k * 9, 8000);
+    out.push({ t: end, flight, source: 'demo', kind: 'land', outcome: 'done' });
+    out.push({ t: end, flight, source: 'demo', kind: 'close' });
+    out.push({ t: end + 100, flight: parent, source: 'demo', kind: 'work-end', id: spawnId, ok: true });
+  }
+
+  return out.sort((a, b) => a.t - b.t);
+}
+
+export function createDemoAdapter(): SourceAdapter {
+  let timer: NodeJS.Timeout | null = null;
+  let stopped = false;
+
+  return {
+    id: 'demo',
+    async start(sink: SourceSink, _options: SourceStartOptions): Promise<void> {
+      stopped = false;
+      // Start a little in the past so the sky is not empty on launch.
+      const queue = script(Date.now() - 45_000);
+      const now = Date.now();
+      const past = queue.filter((e) => e.t <= now);
+      let next = past.length;
+      sink.status({ id: 'demo', state: 'ok' });
+      sink.emit(past);
+      timer = setInterval(() => {
+        if (stopped) return;
+        const due: RadarEvent[] = [];
+        const t = Date.now();
+        while (next < queue.length && queue[next]!.t <= t) due.push(queue[next++]!);
+        if (due.length) sink.emit(due);
+      }, 100);
+    },
+    async stop(): Promise<void> {
+      stopped = true;
+      if (timer) clearInterval(timer);
+      timer = null;
+    },
+  };
+}

@@ -1,0 +1,16 @@
+node_modules/
+dist/
+dist-electron/
+release/
+.vite/
+*.log
+*.tsbuildinfo
+
+# Never commit session data, captures of live data, or local settings.
+*.jsonl
+!tests/fixtures/**/*.jsonl
+.claude/
+.env*
+shots/live/
+tmp/
+shots/

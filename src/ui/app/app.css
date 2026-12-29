@@ -1,0 +1,130 @@
+/* App shell: title bar, stage, timeline. Region internals live with their components. */
+
+.app {
+  display: grid;
+  grid-template-rows: var(--titlebar-h) minmax(0, 1fr) var(--timeline-h);
+  height: 100%;
+  background: var(--ink-0);
+}
+
+.stage {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--sea-0);
+}
+
+/* ------------------------------------------------------------ title bar -- */
+
+.titlebar {
+  display: flex;
+  align-items: stretch;
+  height: var(--titlebar-h);
+  padding-left: var(--s-4);
+  border-bottom: 1px solid var(--rule-1);
+  background: var(--ink-0);
+  -webkit-app-region: drag;
+  font-size: var(--t-12);
+  line-height: var(--lh-12);
+}
+
+/* Room for the Windows caption buttons, which the system draws over the bar. */
+.titlebar[data-desktop='true'] {
+  padding-right: 148px;
+}
+
+.titlebar[data-desktop='false'] {
+  padding-right: var(--s-4);
+}
+
+.titlebar > * {
+  display: flex;
+  align-items: center;
+}
+
+.titlebar-brand {
+  font-weight: 700;
+  font-size: var(--t-14);
+  letter-spacing: 0.02em;
+  padding-right: var(--s-6);
+}
+
+.titlebar-views,
+.titlebar-mode {
+  -webkit-app-region: no-drag;
+  align-items: stretch;
+}
+
+.titlebar-drag {
+  flex: 1;
+}
+
+.titlebar-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--s-3);
+  color: var(--ivory-2);
+  transition: color var(--dur-1) var(--ease);
+}
+
+.titlebar-tab:hover {
+  color: var(--ivory-1);
+}
+
+.titlebar-tab[aria-pressed='true'] {
+  color: var(--ivory-0);
+}
+
+/* The selected tab is marked by a rule on the bar's own baseline. */
+.titlebar-tab[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  left: var(--s-3);
+  right: var(--s-3);
+  bottom: -1px;
+  height: 1px;
+  background: var(--ivory-0);
+}
+
+.titlebar-tab:focus-visible {
+  outline-offset: -4px;
+}
+
+.titlebar-counts {
+  gap: var(--s-4);
+  padding: 0 var(--s-6);
+  color: var(--ivory-1);
+}
+
+.count-amber {
+  color: var(--amber);
+}
+
+.count-red {
+  color: var(--red);
+}
+
+.titlebar-mode {
+  border-left: 1px solid var(--rule-1);
+  padding-left: var(--s-2);
+}
+
+.titlebar-clock {
+  padding-left: var(--s-4);
+  margin-left: var(--s-2);
+  border-left: 1px solid var(--rule-1);
+  font-size: var(--t-14);
+  min-width: 96px;
+  justify-content: flex-end;
+}
+
+/* --------------------------------------------------------- placeholders -- */
+
+.placeholder {
+  display: grid;
+  place-content: center;
+  height: 100%;
+  color: var(--ivory-2);
+  font-size: var(--t-12);
+}

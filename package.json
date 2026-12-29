@@ -1,0 +1,42 @@
+{
+  "name": "agent-radar",
+  "productName": "Agent Radar",
+  "version": "0.1.0",
+  "description": "A live flight map for AI coding agents.",
+  "private": true,
+  "license": "MIT",
+  "author": "Agent Radar",
+  "type": "module",
+  "main": "dist-electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "dev:app": "npm run build && electron .",
+    "build": "npm run build:ui && npm run build:main",
+    "build:ui": "vite build",
+    "build:main": "node scripts/build-main.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "start": "electron .",
+    "package": "npm run build && electron-builder --win portable --x64 --publish never"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "mp4-muxer": "^5.2.2",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "webm-muxer": "^5.1.4"
+  }
+}

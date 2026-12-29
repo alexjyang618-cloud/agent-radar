@@ -23,7 +23,7 @@ const api: EngineApi = {
   loadSince: (since: number) => call<void>('loadSince', since),
   getPref: <T>(key: string) => call<T | undefined>('getPref', key),
   setPref: (key: string, value: unknown) => call<void>('setPref', key, value),
-  saveFile: (suggestedName: string, data: Uint8Array) => call<boolean>('saveFile', suggestedName, data),
+  saveFile: (suggestedName: string, data: Uint8Array) => call<string | null>('saveFile', suggestedName, data),
   precise: {
     state: () => call<PreciseState>('precise.state'),
     install: () => call<PreciseState>('precise.install'),

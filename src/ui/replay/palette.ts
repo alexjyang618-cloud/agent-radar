@@ -32,8 +32,6 @@ export function palette(): Palette {
   for (const key of Object.keys(NAMES) as Array<keyof typeof NAMES>) {
     out[key] = style.getPropertyValue(NAMES[key]).trim();
   }
-  // Times on canvas use the same colon as times on the page. See timeline.css.
-  out.mono = `'B612 Colon', ${out.mono}`;
   cached = out;
   return out;
 }

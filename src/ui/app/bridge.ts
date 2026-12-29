@@ -37,14 +37,14 @@ function httpBridge(): EngineApi {
     loadSince: (since) => call<void>('loadSince', since),
     getPref: async <T,>(key: string) => (await call<T | null>('getPref', key)) ?? undefined,
     setPref: (key, value) => call<void>('setPref', key, value),
-    async saveFile(suggestedName: string, data: Uint8Array): Promise<boolean> {
+    async saveFile(suggestedName: string, data: Uint8Array): Promise<string | null> {
       const url = URL.createObjectURL(new Blob([data as BlobPart]));
       const a = document.createElement('a');
       a.href = url;
       a.download = suggestedName;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      return true;
+      return suggestedName;
     },
     precise: {
       state: () => call<PreciseState>('precise.state').then((s) => s ?? { installed: false }),

@@ -443,10 +443,11 @@ export function rollFromStand(b: Builder, offset: number, roll: number): Builder
   return b.line(roll, FLY.speed, FLY.speed);
 }
 
-/** Hold: slow down, carry on `ahead` if asked, then a racetrack to one side. */
-export function hold(b: Builder, ahead: number, turn: Turn): Path {
+/** Hold: slow down, turn by `first` radians and carry on `ahead` if asked, then a racetrack to one side. */
+export function hold(b: Builder, first: number, ahead: number, turn: Turn): Path {
   if (b.v > FLY.speed + 1e-6) b.line((b.v ** 2 - FLY.speed ** 2) / (2 * FLY.brake), FLY.speed, FLY.speed);
   else rollOut(b);
+  if (first !== 0) b.arc(FLY.radius, first < 0 ? -1 : 1, Math.abs(first));
   b.line(ahead, FLY.speed, FLY.speed);
   return b.racetrack(HOLD.straight, HOLD.radius, turn);
 }

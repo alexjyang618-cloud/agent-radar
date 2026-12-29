@@ -14,6 +14,8 @@ export interface FieldsInput {
   /** Sites in use, so the empty ones can be marked. */
   usedSites: ReadonlySet<number>;
   naming: Naming;
+  /** Where codes and names will be printed, for other lettering to keep off. They are drawn with the traffic. */
+  labels: readonly AirportLabel[];
   closed: boolean;
 }
 
@@ -102,14 +104,16 @@ export function print(ctx: Canvas2D, v: View, c: Palette, text: string, x: numbe
 
 const extent = (a: Airport): number => (a.kind === 'web' ? 15 : a.kind === 'project' ? 10 : 8);
 
-/** Code and name again, over any aircraft that has strayed across them. */
-export function drawLabel(ctx: Canvas2D, v: View, c: Palette, l: AirportLabel): void {
+/** An airport's code and name, each at its own strength. */
+export function drawLabel(ctx: Canvas2D, v: View, c: Palette, l: AirportLabel, code: number, name: number): void {
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
   ctx.font = CODE;
   ctx.fillStyle = c.ivory1;
-  print(ctx, v, c, l.code, v.ox + l.codeBox.x, v.oy + l.codeBox.y + 12);
-  if (!l.nameBox) return;
+  ctx.globalAlpha = code;
+  if (code > 0) print(ctx, v, c, l.code, v.ox + l.codeBox.x, v.oy + l.codeBox.y + 12);
+  ctx.globalAlpha = name;
+  if (!l.nameBox || name <= 0) return;
   ctx.font = NAME;
   ctx.fillStyle = c.ivory1;
   print(ctx, v, c, l.name, v.ox + l.nameBox.x, v.oy + l.nameBox.y + 11);
@@ -206,8 +210,7 @@ export function drawFields(ctx: Canvas2D, v: View, c: Palette, input: FieldsInpu
 
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
-  for (const l of layoutAirportLabels(ctx, z, airports, input.field, naming)) {
-    drawLabel(ctx, v, c, l);
+  for (const l of input.labels) {
     taken.add({ ...l.codeBox, x: v.ox + l.codeBox.x, y: v.oy + l.codeBox.y });
     if (l.nameBox) taken.add({ ...l.nameBox, x: v.ox + l.nameBox.x, y: v.oy + l.nameBox.y });
   }
@@ -249,9 +252,10 @@ function footprint(a: Airport, f: Field, zoom: number): Box[] {
  * what part of the chart is in view, so labels do not shuffle while panning,
  * and data blocks can ask for it to keep out of the way.
  */
-export function layoutAirportLabels(ctx: Canvas2D, zoom: number, airports: readonly Airport[], field: (id: string) => Field, naming: Naming): AirportLabel[] {
+export function layoutAirportLabels(ctx: Canvas2D, zoom: number, airports: readonly Airport[], field: (id: string) => Field, naming: Naming, avoid: readonly Box[] = []): AirportLabel[] {
   const k = symbolScale(zoom);
   const taken = new Occupied();
+  for (const b of avoid) taken.add(b);
   const all = airports.map((a) => ({ a, f: field(a.id) }));
   for (const { a, f } of all) for (const b of footprint(a, f, zoom)) taken.add(b);
   const placed = all.map(({ a, f }) => {
@@ -281,8 +285,10 @@ export function layoutAirportLabels(ctx: Canvas2D, zoom: number, airports: reado
     };
     const codeBox = (s: Spot): Box => ({ x: s.x, y: s.y, w: cw, h: 15 });
     const nameBox = (s: Spot): Box => ({ x: s.x + (cw - nw) * s.align, y: s.y + 16, w: nw, h: 14 });
+    // Without its name under it, a code above the symbol comes down to meet it.
+    const alone = spots.map((s, i) => (i === 2 ? { ...s, y: s.y + 15 } : i === 4 ? { ...s, y: s.y + 11 } : s));
     const roomy = spots.find((s) => onSheet(s) && taken.free({ x: s.x + (cw - both) * s.align, y: s.y, w: both, h: 30 }, 2));
-    const spot = roomy ?? spots.find((s) => onSheet(s) && taken.free(codeBox(s), 1)) ?? spots.find(onSheet) ?? spots[0]!;
+    const spot = roomy ?? alone.find((s) => onSheet(s) && taken.free(codeBox(s), 1)) ?? spots.find(onSheet) ?? spots[0]!;
     taken.add(codeBox(spot));
     return { code, name, codeBox: codeBox(spot), nameBox: nameBox(spot) };
   });

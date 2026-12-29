@@ -145,6 +145,8 @@ const RINGS: ReadonlyArray<readonly [number, number]> = [
   [38, 10],
   [56, 15],
 ];
+/** Clear space round a racetrack for the inner ring, 24 px at the whole-chart zoom of a small window. */
+const HOLD_ROOM = 44;
 const STATION_RADIUS = 28;
 /** Wide enough for three abreast to be told apart from afar. */
 const SHARED_RADIUS = 30;
@@ -656,25 +658,33 @@ export class Motion {
     return n;
   }
 
-  /** The nearest racetrack ahead that stays off every airport's name. */
+  /** The nearest racetrack that stays on the sheet, ring and all, and off every airport's name. */
   private clearHold(b: Builder, when: number): Path {
     let best: Path | null = null;
     let least = Infinity;
     const q: PathPoint = { x: 0, y: 0, heading: 0 };
-    for (let ahead = 0; ahead <= 180; ahead += 15) {
-      for (const turn of [1, -1] as const satisfies readonly Turn[]) {
-        const path = hold(b.copy(), ahead, turn);
-        let cost = ahead * 0.03 + (turn === 1 ? 0 : 0.1);
-        for (let k = 0; k < 20; k++) {
-          pointAt(path, path.loopFrom + ((path.length - path.loopFrom) * k) / 20, q);
-          cost += this.lettered(q, 13, when) + (offSheet(q) > 0 ? 1 : 0);
+    // Straight on if that will do, else turning away by more and more.
+    for (const eighths of [0, 1, -1, 2, -2, 3, -3, 4]) {
+      const first = (eighths * Math.PI) / 4;
+      const detour = Math.abs(eighths) * 0.9;
+      if (least <= detour) break;
+      for (let ahead = 0; ahead <= 180; ahead += 15) {
+        for (const turn of [1, -1] as const satisfies readonly Turn[]) {
+          const path = hold(b.copy(), first, ahead, turn);
+          let cost = detour + ahead * 0.03 + (turn === 1 ? 0 : 0.1);
+          for (let k = 0; k < 20 && cost < least; k++) {
+            pointAt(path, path.loopFrom + ((path.length - path.loopFrom) * k) / 20, q);
+            const out = offSheet(q, HOLD_ROOM);
+            // Off the sheet is worse than over a name: it would be out of sight.
+            cost += this.lettered(q, 13, when) + (out > 0 ? 2 + out / 10 : 0);
+          }
+          if (cost < least) {
+            least = cost;
+            best = path;
+          }
         }
-        if (cost < least) {
-          least = cost;
-          best = path;
-        }
+        if (least < detour + ahead * 0.03 + 0.2) break;
       }
-      if (least < ahead * 0.03 + 0.2) break;
     }
     return best!;
   }

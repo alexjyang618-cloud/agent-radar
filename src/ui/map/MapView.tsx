@@ -6,7 +6,7 @@ import type { Camera } from './api';
 import { CameraRig, Slide, type Size } from './camera';
 import { BAND } from './margin';
 import { createChartRenderer } from './renderer';
-import { clampCamera, homeWithin } from './view';
+import { bringClear, clampCamera, homeWithin } from './view';
 import './map.css';
 
 /** A drag shorter than this is a click. */
@@ -14,7 +14,7 @@ const SLOP = 4;
 /** Zoom used when following from far out. */
 const FOLLOW_ZOOM = 1.6;
 /** The closed Flights tab stands in the corner; the chart starts below it. */
-const TAB = { top: 20, width: 150 } as const;
+const TAB_TOP = 20;
 
 const cssNumber = (name: string): number => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
 const cssMs = (name: string): number => {
@@ -26,7 +26,7 @@ const cssMs = (name: string): number => {
 function run(canvas: HTMLCanvasElement): () => void {
   const ctx = canvas.getContext('2d', { alpha: false })!;
   const chart = createChartRenderer();
-  const rig = new CameraRig((c, size) => clampCamera(c, size.width, size.height));
+  const rig = new CameraRig((c, size) => clampCamera(c, size.width, size.height, target()));
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   const rail = cssNumber('--rail-w');
   const panel = cssNumber('--panel-w');
@@ -37,7 +37,7 @@ function run(canvas: HTMLCanvasElement): () => void {
   const target = () => ({
     left: store.railOpen ? rail : 0,
     right: store.selected ? panel : 0,
-    top: (store.railOpen ? 0 : TAB.top) + (grounded ? BAND : 0),
+    top: (store.railOpen ? 0 : TAB_TOP) + (grounded ? BAND : 0),
     bottom: 0,
   });
   let grounded = false;
@@ -54,24 +54,14 @@ function run(canvas: HTMLCanvasElement): () => void {
   let stopped = false;
   let epoch = store.epoch;
 
-  /** The whole chart, framed in the part of the window no panel covers. */
-  const home = (): Camera => homeWithin(size.width, size.height, target());
+  const chosen = () => (store.selected ? chart.locate(store.history, store.selected, store.now()) : null);
 
-  /**
-   * The camera moved just enough that the selected flight is clear of both
-   * panels. The scale is kept: a chart shrunk to fit beside them could not be read.
-   */
+  /** The whole chart, with the selected flight clear of both panels. */
+  const home = (): Camera => homeWithin(size.width, size.height, target(), chosen());
+
   const clearOf = (cam: Camera): Camera => {
-    const p = store.selected ? chart.locate(store.history, store.selected, store.now()) : null;
-    if (!p) return cam;
-    const x = size.width / 2 + (p.x - cam.x) * cam.zoom;
-    const y = size.height / 2 + (p.y - cam.y) * cam.zoom;
-    const room = 130;
-    const x0 = (store.railOpen ? rail : 0) + room;
-    const x1 = size.width - panel - room;
-    const dx = x - Math.max(x0, Math.min(x1, x));
-    const dy = y - Math.max(110, Math.min(size.height - 110, y));
-    return dx === 0 && dy === 0 ? cam : clampCamera({ x: cam.x + dx / cam.zoom, y: cam.y + dy / cam.zoom, zoom: cam.zoom }, size.width, size.height);
+    const p = chosen();
+    return p ? bringClear(cam, p, size.width, size.height, target()) : cam;
   };
 
   const measure = () => {
@@ -85,7 +75,7 @@ function run(canvas: HTMLCanvasElement): () => void {
     canvas.width = Math.round(size.width * dpr);
     canvas.height = Math.round(size.height * dpr);
     if (atHome) rig.set(home());
-    else rig.now = clampCamera(rig.now, size.width, size.height);
+    else rig.now = clampCamera(rig.now, size.width, size.height, target());
   };
 
   const frame = (at: number) => {
@@ -134,7 +124,8 @@ function run(canvas: HTMLCanvasElement): () => void {
         selected: store.selected,
         hovered,
         inset,
-        corner: store.railOpen ? 0 : TAB.width,
+        // The tab grows when it has something to report.
+        corner: store.railOpen ? 0 : (document.querySelector<HTMLElement>('.rail-tab')?.offsetWidth ?? 0),
         viewT: at,
         live: store.isLive(),
         still: reduced.matches,

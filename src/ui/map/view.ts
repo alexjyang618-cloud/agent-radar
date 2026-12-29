@@ -1,6 +1,6 @@
 /** Turning chart coordinates into CSS pixels for one frame. */
 
-import { CHART } from '../../core/chart';
+import { CHART, EXTENT } from '../../core/chart';
 import type { Camera, Frame } from './api';
 
 export interface View {
@@ -26,10 +26,22 @@ export const MARGIN = 24;
 /** The bottom margin is deeper: it also carries the title and the scale, so neither covers the chart. */
 export const FOOT = 48;
 
+/** The drawn world, less the strip where its outlines are closed off with straight lines. */
+export const WORLD = { x0: EXTENT.x0 + 24, y0: EXTENT.y0 + 24, x1: EXTENT.x1 - 24, y1: EXTENT.y1 - 24 } as const;
+
+/** The neatline never goes past the drawn world: in a very tall window the paper shows instead. */
+export function withinWorld(v: View): View {
+  v.left = Math.max(v.left, v.ox + WORLD.x0 * v.zoom);
+  v.top = Math.max(v.top, v.oy + WORLD.y0 * v.zoom);
+  v.right = Math.min(v.right, v.ox + WORLD.x1 * v.zoom);
+  v.bottom = Math.min(v.bottom, v.oy + WORLD.y1 * v.zoom);
+  return v;
+}
+
 export function viewOf(f: Frame): View {
   const { width, height, dpr, camera } = f;
   const inset = f.inset ?? { left: 0, right: 0, top: 0, bottom: 0 };
-  return {
+  return withinWorld({
     width,
     height,
     dpr,
@@ -40,7 +52,7 @@ export function viewOf(f: Frame): View {
     top: inset.top + MARGIN,
     right: width - inset.right - MARGIN,
     bottom: height - inset.bottom - FOOT,
-  };
+  });
 }
 
 /**
@@ -59,10 +71,35 @@ export function toChart(c: Camera, width: number, height: number, px: number, py
   return { x: c.x + (px - width / 2) / c.zoom, y: c.y + (py - height / 2) / c.zoom };
 }
 
-/** The whole chart, framed in the part of the window no panel covers. */
-export function homeWithin(width: number, height: number, inset: { left: number; right: number; top: number; bottom: number }): Camera {
-  const cam = homeCamera(width - inset.left - inset.right, height - inset.top - inset.bottom);
-  return { ...cam, x: cam.x - (inset.left - inset.right) / 2 / cam.zoom, y: cam.y - (inset.top - inset.bottom) / 2 / cam.zoom };
+export interface Inset {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+const NONE: Inset = { left: 0, right: 0, top: 0, bottom: 0 };
+
+/**
+ * The whole chart, framed beside the flight list. The detail panel does not
+ * shrink it: a chart squeezed into what is left could not be read. It stays at
+ * that scale and moves just enough to bring `focus`, a chart point, clear.
+ */
+export function homeWithin(width: number, height: number, inset: Inset, focus?: { x: number; y: number } | null): Camera {
+  const cam = homeCamera(width - inset.left, height - inset.top - inset.bottom);
+  const home = { ...cam, x: cam.x - inset.left / 2 / cam.zoom, y: cam.y - (inset.top - inset.bottom) / 2 / cam.zoom };
+  return focus ? bringClear(home, focus, width, height, inset) : clampCamera(home, width, height, inset);
+}
+
+/** Move a camera as little as will put a chart point well inside the uncovered part of the window. */
+export function bringClear(cam: Camera, p: { x: number; y: number }, width: number, height: number, inset: Inset): Camera {
+  const shift = (at: number, from: number, to: number, room: number): number => {
+    const r = Math.min(room, (to - from) / 2);
+    return at - Math.max(from + r, Math.min(to - r, at));
+  };
+  const dx = shift(width / 2 + (p.x - cam.x) * cam.zoom, inset.left, width - inset.right, 130);
+  const dy = shift(height / 2 + (p.y - cam.y) * cam.zoom, inset.top, height - inset.bottom, 110);
+  if (dx === 0 && dy === 0) return cam;
+  return clampCamera({ x: cam.x + dx / cam.zoom, y: cam.y + dy / cam.zoom, zoom: cam.zoom }, width, height, inset);
 }
 
 export function homeCamera(width: number, height: number): Camera {
@@ -76,11 +113,20 @@ export function homeCamera(width: number, height: number): Camera {
 
 export const ZOOM_MAX = 5;
 
-export function clampCamera(cam: Camera, width: number, height: number): Camera {
-  const least = homeCamera(width, height).zoom * 0.9;
+/** Keeps a camera on the drawn world, as seen between the panels. */
+export function clampCamera(cam: Camera, width: number, height: number, inset: Inset = NONE): Camera {
+  const least = homeCamera(width - inset.left, height - inset.top - inset.bottom).zoom * 0.9;
+  const zoom = Math.min(ZOOM_MAX, Math.max(least, cam.zoom));
+  const hold = (at: number, world0: number, world1: number, edge0: number, edge1: number): number => {
+    const lo = world0 - edge0 / zoom;
+    const hi = world1 - edge1 / zoom;
+    return lo > hi ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, at));
+  };
+  const x = Math.min(CHART.width + 60 + inset.right / zoom, Math.max(-60 - inset.left / zoom, cam.x));
+  const y = Math.min(CHART.height + 40, Math.max(-40, cam.y));
   return {
-    x: Math.min(CHART.width + 60, Math.max(-60, cam.x)),
-    y: Math.min(CHART.height + 40, Math.max(-40, cam.y)),
-    zoom: Math.min(ZOOM_MAX, Math.max(least, cam.zoom)),
+    x: hold(x, WORLD.x0, WORLD.x1, inset.left + MARGIN - width / 2, width / 2 - inset.right - MARGIN),
+    y: hold(y, WORLD.y0, WORLD.y1, inset.top + MARGIN - height / 2, height / 2 - inset.bottom - FOOT),
+    zoom,
   };
 }

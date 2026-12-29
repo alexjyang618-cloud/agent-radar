@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assignSites, fieldFor, letteringBox, standAt, type SiteMap } from '../src/core/chart/sites';
+import { assignSites, fieldFor, letteringBox, offSheet, standAt, type SiteMap } from '../src/core/chart/sites';
 import type { Place, ProjectRef, RadarEvent } from '../src/core/events';
 import { FLY } from '../src/core/motion/path';
 import { MOTION, Motion } from '../src/core/motion/plan';
@@ -226,6 +226,19 @@ describe('motion', () => {
     for (let k = 0; k < 6; k++) for (let s = 45; s < 75; s += 0.5) {
       const p = m.poseAt(`f${k}`, T0 + s * 1000)!;
       expect(p.x > b.x0 && p.x < b.x1 && p.y > b.y0 && p.y < b.y1, `f${k} at ${s}`).toBe(false);
+    }
+  });
+
+  it('holds with the whole racetrack and its inner ring on the sheet', () => {
+    // The edge fields, holding at many moments of the pattern.
+    for (const site of [1, 3, 6, 12, 18, 20, 21, 22]) for (let at = 12; at < 34; at += 2) {
+      const h = buildHistory([ev(0, 'a', { kind: 'open', project }), work(1, 'a', at % 4 ? area('src') : { kind: 'here' }), ev(at, 'a', { kind: 'hold', reason: 'plan', certainty: 'observed' })]);
+      const m = new Motion(h, { field: (id) => fieldFor(id, id === 'project:p1' ? site : 40) });
+      const track = m.racetrackAt('a', T0 + (at + 20) * 1000)!;
+      for (let i = 0; i < track.outline.length; i += 2) {
+        const p = { x: track.outline[i]!, y: track.outline[i + 1]! };
+        expect(offSheet(p, 42), `site ${site} at ${at}s: ${p.x.toFixed(0)},${p.y.toFixed(0)}`).toBe(0);
+      }
     }
   });
 

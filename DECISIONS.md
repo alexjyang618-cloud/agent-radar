@@ -59,3 +59,17 @@ so closing Agent Radar cannot slow or break an agent.
 
 B612 and B612 Mono (SIL Open Font License) are copied into
 `src/ui/design/fonts` so the app never fetches them.
+
+## A likely permission wait needs three kinds of evidence
+
+Session files never say "waiting for permission". The reader shows a likely
+wait only when the session's mode asks, the call is of a kind that always
+writes a start line, and it has been silent for 20 seconds with nothing ahead
+of it. That is late on purpose: a false amber is worse. When the result later
+shows a person answered, the past is corrected to a known wait.
+
+## A nested folder is its own airport
+
+A session started inside another project's folder is not folded into it. The
+path cannot say whether the outer folder is a repository or a folder of them.
+Its files go to the deepest known project that contains them.

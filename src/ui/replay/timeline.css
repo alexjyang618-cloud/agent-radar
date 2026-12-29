@@ -3,7 +3,7 @@
 .timeline {
   position: relative;
   display: grid;
-  grid-template-columns: 48px 152px 104px minmax(0, 1fr) 56px 136px 104px;
+  grid-template-columns: 48px 152px 112px minmax(0, 1fr) 56px 136px 112px;
   height: var(--timeline-h);
   border-top: 1px solid var(--rule-1);
   background: var(--ink-0);
@@ -11,12 +11,12 @@
   line-height: var(--lh-12);
 }
 
-.timeline button {
+.timeline button:where(:not(.button, .close)) {
   color: var(--ivory-2);
   transition: color var(--dur-1) var(--ease);
 }
 
-.timeline button:hover:enabled {
+.timeline button:where(:not(.button, .close)):hover:enabled {
   color: var(--ivory-0);
 }
 
@@ -39,6 +39,11 @@
 
 .timeline .tl-play {
   color: var(--ivory-0);
+}
+
+.tl-export {
+  display: grid;
+  place-items: center;
 }
 
 /* The clock turns to print, ivory with ink on it, whenever it is not now. */
@@ -76,6 +81,11 @@
   height: 24px;
 }
 
+/* Now runs at its own speed. The rates wait until there is a past to replay. */
+.timeline .tl-rates button:disabled {
+  color: var(--rule-2);
+}
+
 .timeline[data-replay='true'] .tl-clock {
   background: var(--ivory-0);
   color: var(--ink-0);
@@ -103,6 +113,7 @@
 }
 
 .tl-lane {
+  white-space: nowrap;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -174,13 +185,10 @@
   display: grid;
   grid-template-rows: 24px 24px;
   align-content: center;
+  position: relative;
   padding: 0 var(--s-3);
   border-left: 1px solid var(--rule-1);
   border-right: 1px solid var(--rule-1);
-}
-
-.tl-day {
-  position: relative;
 }
 
 .tl-day-button {
@@ -197,9 +205,10 @@
 
 .tl-days {
   position: absolute;
-  right: calc(-1 * var(--s-3));
-  bottom: 32px;
-  width: 232px;
+  /* Stands on the timeline's top edge, its text above the button's. */
+  left: -1px;
+  bottom: 100%;
+  width: 249px;
   margin: 0;
   padding: var(--s-2) 0;
   list-style: none;
@@ -236,14 +245,6 @@
   font-weight: 400;
 }
 
-.timeline .tl-export {
-  color: var(--ivory-0);
-}
-
-.timeline .tl-export[aria-expanded='true'] {
-  background: var(--ink-1);
-}
-
 /* ------------------------------------------------------- export panel -- */
 
 .xp {
@@ -252,7 +253,7 @@
   bottom: 100%;
   z-index: 2;
   display: grid;
-  grid-template-columns: 640px 304px;
+  grid-template-columns: min(640px, calc(100vw - var(--panel-w) - 1px)) var(--panel-w);
   background: var(--ink-1);
   border-top: 1px solid var(--rule-1);
   border-left: 1px solid var(--rule-1);
@@ -260,8 +261,8 @@
 
 .xp-preview {
   display: block;
-  width: 640px;
-  height: 360px;
+  width: 100%;
+  aspect-ratio: 16 / 9;
 }
 
 .xp-side {
@@ -323,30 +324,38 @@
   width: 40px;
 }
 
-/* Our own marks: a square box, crossed when on. */
+/* Our own marks. One of several is round, on or off is square. */
 .xp input {
   appearance: none;
   flex: none;
-  width: 9px;
-  height: 9px;
+  display: grid;
+  place-content: center;
+  width: 13px;
+  height: 13px;
   margin: 0 var(--s-2) 0 0;
   border: 1px solid var(--ivory-2);
 }
 
+.xp input[type='radio'] {
+  border-radius: 50%;
+}
+
 .xp input:checked {
-  background: var(--ivory-0);
   border-color: var(--ivory-0);
 }
 
-.xp input[type='checkbox']:checked {
-  background: none;
+.xp input:checked::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  background: var(--ivory-0);
+}
+
+.xp input[type='radio']:checked::before {
+  border-radius: 50%;
 }
 
 .xp input[type='checkbox']:checked::before {
-  content: '';
-  display: block;
-  height: 7px;
-  background: var(--ivory-0);
   clip-path: polygon(0 1px, 1px 0, 50% 2.5px, 6px 0, 100% 1px, 4.5px 50%, 100% 6px, 6px 100%, 50% 4.5px, 1px 100%, 0 6px, 2.5px 50%);
 }
 
@@ -370,16 +379,4 @@
   display: flex;
   gap: var(--s-2);
   margin-top: var(--s-2);
-}
-
-.xp-actions button {
-  height: 28px;
-  padding: 0 var(--s-3);
-  border: 1px solid var(--rule-1);
-}
-
-.timeline .xp-actions .xp-main:enabled {
-  background: var(--ivory-0);
-  border-color: var(--ivory-0);
-  color: var(--ink-0);
 }

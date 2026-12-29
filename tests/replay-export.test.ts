@@ -112,6 +112,32 @@ describe('clip caption', () => {
   });
 });
 
+describe('clip framing', () => {
+  const cameras = (h = history) => {
+    const frames: Frame[] = [];
+    const composer = createComposer(talkative(frames), spec({ history: h }), palette);
+    for (let i = 0; i < 900; i += 15) composer.draw(recorder().ctx, i / 900, 1);
+    return frames;
+  };
+
+  it('paces the holding ring by clip time, not flight time', () => {
+    const frames: Frame[] = [];
+    const composer = createComposer(talkative(frames), spec({ rate: 240 }), palette);
+    for (const i of [0, 60, 899]) composer.draw(recorder().ctx, i / 900, 1);
+    expect(frames.map((f) => Math.round(f.viewT!))).toEqual([0, 1000, 14_983]);
+  });
+
+  it('makes room for the ground stop band only while it is there, without a jump', () => {
+    const stopped = buildHistory([...events, { ...at(9), kind: 'fault', fault: 'rate_limit', until: T0 + 60_000 }]);
+    const calm = cameras();
+    const banded = cameras(stopped);
+    const shift = banded.map((f, i) => (calm[i]!.camera.y - f.camera.y) * f.camera.zoom);
+    expect(shift[0]).toBeCloseTo(0, 1);
+    expect(shift.at(-1)).toBeCloseTo(16, 1);
+    for (let i = 1; i < shift.length; i++) expect(Math.abs(shift[i]! - shift[i - 1]!)).toBeLessThan(5);
+  });
+});
+
 describe('clip determinism', () => {
   it('draws the same frame for the same moment, whatever was drawn before', () => {
     const run = (order: number[]) => {

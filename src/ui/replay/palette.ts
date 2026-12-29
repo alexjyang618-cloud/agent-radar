@@ -41,7 +41,9 @@ export async function loadFonts(): Promise<void> {
   const { sans, mono } = palette();
   await Promise.all(
     [`400 12px ${sans}`, `700 12px ${sans}`, `italic 400 12px ${sans}`, `400 12px ${mono}`, `700 12px ${mono}`].map((f) =>
-      document.fonts.load(f),
+      // The mono face takes its points from a second file that covers only
+      // these characters, and is skipped unless they are asked for.
+      document.fonts.load(f, 'A0:.,'),
     ),
   );
 }

@@ -1,5 +1,7 @@
+import { useCallback, useState } from 'react';
 import { clockTimeSeconds } from '../../core/words';
 import { chrome } from './bridge';
+import { SourcesPanel } from './SourcesPanel';
 import { useStore, useTick, useWorld, type View } from './store';
 
 const VIEWS: Array<{ id: View; label: string; key: string }> = [
@@ -16,6 +18,8 @@ export function TitleBar() {
   const world = useWorld(1);
   useTick(1);
   const { holding, diverted, lost, airborne } = world.counts;
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const closeSources = useCallback(() => setSourcesOpen(false), []);
 
   return (
     <header className="titlebar" data-desktop={chrome.isDesktop}>
@@ -50,11 +54,21 @@ export function TitleBar() {
         <button className="titlebar-tab" aria-pressed={s.mode === 'demo'} onClick={() => void s.setMode('demo')}>
           Demo
         </button>
+        <button
+          className="titlebar-tab"
+          data-sources-toggle
+          aria-expanded={sourcesOpen}
+          onClick={() => setSourcesOpen((open) => !open)}
+        >
+          Sources
+        </button>
       </div>
 
       <time className="titlebar-clock mono" data-replay={!s.isLive()}>
         {clockTimeSeconds(s.now())}
       </time>
+
+      {sourcesOpen && <SourcesPanel onClose={closeSources} />}
     </header>
   );
 }

@@ -6,7 +6,8 @@
 //   node scripts/shot.mjs --live --view board --frames 4 --every 1500
 //
 // Options: --demo (default) | --live, --view map|board, --frames N --every MS
-// (several shots over time, to judge motion), --keys "b,Escape" (press keys first).
+// (several shots over time, to judge motion), --keys "b,Escape" (press keys first),
+// --click "Sources" (click a button by its text first).
 import { _electron as electron } from 'playwright-core';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,6 +26,7 @@ const frames = Number(opt('frames', '1'));
 const every = Number(opt('every', '1000'));
 const view = opt('view', '');
 const keys = opt('keys', '').split(',').filter(Boolean);
+const clicks = opt('click', '').split(',').filter(Boolean);
 const exe = opt('exe', '');
 const dataDir = path.resolve(opt('data', 'tmp/shot-data'));
 
@@ -54,6 +56,10 @@ try {
     }, { w, h });
     await win.waitForTimeout(sizes.indexOf(sizes.find((s) => s[0] === w && s[1] === h)) === 0 ? wait : 1500);
     if (view) await win.keyboard.press(view === 'board' ? 'b' : 'm');
+    for (const text of clicks) {
+      await win.getByRole('button', { name: text, exact: true }).first().click();
+      await win.waitForTimeout(400);
+    }
     for (const key of keys) {
       await win.keyboard.press(key);
       await win.waitForTimeout(300);

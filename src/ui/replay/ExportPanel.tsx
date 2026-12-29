@@ -100,7 +100,7 @@ export function ExportPanel({ onRange, onClose }: ExportPanelProps) {
     let last = -Infinity;
     let stopped = false;
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    void loadFonts().then(() => {
+    void Promise.all([loadFonts(), renderer.ready()]).then(() => {
       if (stopped) return;
       const composer = createComposer(renderer, spec, palette());
       const started = performance.now();

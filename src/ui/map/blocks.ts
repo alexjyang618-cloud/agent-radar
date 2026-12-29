@@ -1,0 +1,152 @@
+/**
+ * Where each data block sits around its aircraft.
+ *
+ * Blocks keep the side they have until something is in the way, then move to
+ * a clear one and stay there. That needs memory, and a frame may not depend on
+ * the frame before it. So the layout is worked out at fixed half-second marks
+ * of flight time, each from the one before, starting from a fixed earlier
+ * mark. The same instant always has the same layout, however it is reached.
+ */
+
+import type { Point } from '../../core/chart';
+
+export const MARK_MS = 500;
+/** The chain of marks restarts this often, after running in over the same span. */
+const CHAIN = 8;
+
+export interface BlockItem {
+  key: string;
+  /** Aircraft centre in CSS px, relative to the chart origin. */
+  x: number;
+  y: number;
+  /** Clear space needed around the aircraft. */
+  r: number;
+  w: number;
+  h: number;
+  /** A single letter: it stays close to its aircraft or is left out. */
+  near: boolean;
+  /** Placed first. */
+  first: boolean;
+  /** Which side to try before the others, 0..7. */
+  prefer: number;
+}
+
+export interface Scene {
+  items: BlockItem[];
+  /** Fixed things to stay off: airport codes and symbols. */
+  fixed: ReadonlyArray<{ x: number; y: number; w: number; h: number }>;
+}
+
+/** Eight sides, then the same eight further out. */
+const SIDES: ReadonlyArray<readonly [number, number]> = [
+  [0.78, -0.78], [0.78, 0.78], [-0.78, -0.78], [-0.78, 0.78], [1, 0], [-1, 0], [0, -1], [0, 1],
+];
+const SPOTS = SIDES.length * 2;
+
+/** Top left of the block for a spot, relative to the aircraft. */
+export function spotOffset(spot: number, r: number, w: number, h: number, near = false): Point {
+  const [sx, sy] = SIDES[Math.max(0, spot) % SIDES.length]!;
+  const reach = near ? r * 0.8 + 1 : r + (spot >= SIDES.length ? 30 : 7);
+  const x = sx * reach + (sx > 0 ? 0 : sx < 0 ? -w : -w / 2);
+  const y = sy * reach + (sy === 0 ? -h / 2 : sy > 0 ? (sx === 0 ? 0 : -h * 0.25) : sx === 0 ? -h : -h * 0.75);
+  return { x, y };
+}
+
+function overlap(ax: number, ay: number, aw: number, ah: number, bx: number, by: number, bw: number, bh: number): number {
+  const w = Math.min(ax + aw, bx + bw) - Math.max(ax, bx);
+  const h = Math.min(ay + ah, by + bh) - Math.max(ay, by);
+  return w > 0 && h > 0 ? w * h : 0;
+}
+
+/** Spot given to a letter with nowhere to go. */
+const NOWHERE = -1;
+export const crowded = (spot: number | undefined): boolean => spot === NOWHERE;
+
+type Layout = Map<string, number>;
+
+function settle(before: Layout | null, scene: Scene): Layout {
+  const out: Layout = new Map();
+  const placed: Array<{ x: number; y: number; w: number; h: number }> = [];
+  const order = [...scene.items].sort((a, b) => Number(b.first) - Number(a.first) || (a.key < b.key ? -1 : 1));
+  for (const it of order) {
+    const cost = (spot: number): number => {
+      const o = spotOffset(spot, it.r, it.w, it.h, it.near);
+      const x = it.x + o.x - 3;
+      const y = it.y + o.y - 2;
+      const w = it.w + 6;
+      const h = it.h + 4;
+      let sum = 0;
+      for (const p of placed) sum += overlap(x, y, w, h, p.x, p.y, p.w, p.h) * 2;
+      for (const other of scene.items) {
+        if (other !== it) sum += overlap(x, y, w, h, other.x - other.r, other.y - other.r, other.r * 2, other.r * 2);
+      }
+      for (const f of scene.fixed) sum += overlap(x, y, w, h, f.x, f.y, f.w, f.h) * 1.5;
+      return sum;
+    };
+    const had = before?.get(it.key);
+    let spot = had === undefined || had === NOWHERE ? it.prefer : had;
+    let least = cost(spot);
+    if (least > 0) {
+      // Only leave for somewhere clearly better.
+      const margin = had === undefined ? 0 : 60 + least * 0.35;
+      let limit = least - margin;
+      const spots = it.near ? SIDES.length : SPOTS;
+      for (let k = 0; k < spots; k++) {
+        const s = k < 8 ? (it.prefer + k) % 8 : 8 + ((it.prefer + k) % 8);
+        const v = cost(s) + (k >= 8 ? 40 : 0);
+        if (v < limit) {
+          limit = v;
+          least = v;
+          spot = s;
+        }
+      }
+    }
+    if (it.near && least > (had === NOWHERE ? 10 : 50)) {
+      out.set(it.key, NOWHERE);
+      continue;
+    }
+    out.set(it.key, spot);
+    const o = spotOffset(spot, it.r, it.w, it.h, it.near);
+    placed.push({ x: it.x + o.x, y: it.y + o.y, w: it.w, h: it.h });
+  }
+  return out;
+}
+
+export class BlockLayouts {
+  private cache = new Map<number, Layout>();
+  private context = '';
+
+  /** Forget everything if what the layouts were worked out for has changed. */
+  use(context: string): void {
+    if (context === this.context) return;
+    this.context = context;
+    this.cache.clear();
+  }
+
+  private at(mark: number, scene: (mark: number) => Scene): Layout {
+    const known = this.cache.get(mark);
+    if (known) return known;
+    const start = (Math.floor(mark / CHAIN) - 1) * CHAIN;
+    // Pick up from the nearest mark already worked out in this same chain.
+    let from = mark - 1;
+    while (from >= start + CHAIN && !this.cache.has(from)) from--;
+    let layout = from >= start + CHAIN ? this.cache.get(from)! : null;
+    if (!layout) from = start - 1;
+    for (let m = from + 1; m <= mark; m++) {
+      layout = settle(layout, scene(m));
+      // Marks before the chain proper are only for running in.
+      if (m >= start + CHAIN) this.cache.set(m, layout);
+    }
+    if (this.cache.size > 240) for (const k of [...this.cache.keys()].slice(0, 120)) if (k !== mark && k !== mark - 1) this.cache.delete(k);
+    return layout!;
+  }
+
+  /** Spots now and at the mark before, with how far to glide between them. */
+  spots(t: number, scene: (mark: number) => Scene): { from: Layout; to: Layout; mix: number } {
+    const mark = Math.floor(t / MARK_MS);
+    const from = this.at(mark - 1, scene);
+    const to = this.at(mark, scene);
+    const f = t / MARK_MS - mark;
+    return { from, to, mix: f * f * (3 - 2 * f) };
+  }
+}

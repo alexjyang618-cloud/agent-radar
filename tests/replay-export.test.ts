@@ -53,6 +53,7 @@ function talkative(frames: Frame[]): ChartRenderer {
     hit: () => null,
     fit: () => camera,
     home: () => camera,
+    ready: async () => undefined,
     dispose: () => undefined,
   };
 }

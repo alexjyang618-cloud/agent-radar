@@ -8,7 +8,6 @@
 
 import type { Place, ProjectRef, RadarEvent } from '../../core/events';
 import type { SourceAdapter, SourceSink, SourceStartOptions } from '../types';
-import { backfill } from './backfill';
 
 const PROJECTS: ProjectRef[] = [
   { key: 'demo-1', name: 'harbour-lights' },
@@ -92,86 +91,75 @@ function script(start: number): RadarEvent[] {
     out.push({ t: end + 100, flight: parent, source: 'demo', kind: 'work-end', id: spawnId, ok: true });
   }
 
-  traffic(out, start, fly);
+  const scene = process.env['RADAR_SCENE'] ?? '';
+  if (scene) out.push(...extra(scene, start, fly));
   return out.sort((a, b) => a.t - b.t);
 }
 
-type Fly = (flight: string, project: ProjectRef, from: number, seconds: number, used0: number) => number;
-
-const MORE: ProjectRef[] = [
-  { key: 'demo-4', name: 'lantern' },
-  { key: 'demo-5', name: 'saltmarsh-web' },
-  { key: 'demo-6', name: 'orchard' },
-];
-
-/** Enough traffic to show every state. RADAR_DEMO_FLIGHTS adds plain flights on top. */
-function traffic(out: RadarEvent[], start: number, fly: Fly): void {
-  const base = (flight: string, t: number) => ({ t, flight, source: 'demo' as const });
-  const begin = (flight: string, project: ProjectRef, t: number, model: string, title: string) => {
-    out.push({ ...base(flight, t), kind: 'open', project, model, via: 't3-code', title });
-    out.push({ ...base(flight, t + 500), kind: 'prompt', origin: 'human' });
+/** Extra traffic for checking the chart by eye: RADAR_SCENE=states|stop|busy. */
+function extra(scene: string, start: number, fly: (f: string, p: ProjectRef, from: number, s: number, used: number) => number): RadarEvent[] {
+  const out: RadarEvent[] = [];
+  const now = start + 45_000;
+  const put = (flight: string, t: number, body: object) => out.push({ t, flight, source: 'demo', ...body } as RadarEvent);
+  const open = (flight: string, t: number, project: ProjectRef, model: string, parent?: string) => {
+    put(flight, t, { kind: 'open', project, model, parent });
+    put(flight, t + 100, { kind: 'prompt', origin: 'human' });
   };
-  const [lantern, saltmarsh, orchard] = [MORE[0]!, MORE[1]!, MORE[2]!];
-
-  begin('demo-question', saltmarsh, start - 900_000, 'claude-opus-5-6', 'Tidy the sign-up form');
-  let end = fly('demo-question', saltmarsh, start - 890_000, 200, 60_000);
-  out.push({ ...base('demo-question', end + 200_000), kind: 'hold', reason: 'question', certainty: 'observed' });
-
-  begin('demo-likely', orchard, start - 300_000, 'claude-sonnet-5-6', 'Update the seed data');
-  end = fly('demo-likely', orchard, start - 290_000, 200, 20_000);
-  out.push({ ...base('demo-likely', end), kind: 'hold', reason: 'permission', certainty: 'inferred' });
-
-  begin('demo-lost', lantern, start - 700_000, 'claude-haiku-5-5', 'Rename the config keys');
-  fly('demo-lost', lantern, start - 690_000, 120, 20_000);
-
-  begin('demo-failed', lantern, start - 500_000, 'claude-sonnet-5-6', 'Move the logs to one folder');
-  end = fly('demo-failed', lantern, start - 490_000, 150, 40_000);
-  out.push({ ...base('demo-failed', end), kind: 'land', outcome: 'error', fault: 'overloaded' });
-
-  begin('demo-landed', orchard, start - 400_000, 'claude-opus-5-6', 'Explain the build script');
-  end = fly('demo-landed', orchard, start - 390_000, 120, 20_000);
-  out.push({ ...base('demo-landed', end), kind: 'land', outcome: 'done' });
-
-  out.push({ ...base('demo-gate', start - 60_000), kind: 'open', project: lantern, via: 'desktop' });
-
-  begin('demo-rough', saltmarsh, start - 5000, 'claude-fable-5-2', 'Fix the flaky date test');
-  for (let i = 0; i < 12; i++) {
-    const t = start + i * 25_000;
-    out.push({ ...base('demo-rough', t), kind: 'work', id: `r${i}`, tool: 'Bash', place: { kind: 'project', project: saltmarsh, area: 'tests', file: 'dates.test.ts' } });
-    out.push({ ...base('demo-rough', t + 9000), kind: 'work-end', id: `r${i}`, ok: false });
-    out.push({ ...base('demo-rough', t + 9000), kind: 'fuel', used: 120_000 + i * 900, window: 1_000_000, windowGuess: false });
+  const other = (i: number): ProjectRef => ({ key: `demo-x${i}`, name: ['saltmarsh', 'ferry-times', 'gannet', 'lamp-room', 'pilot-book', 'long-shore', 'mooring', 'slack-water', 'fathom'][i % 9]! });
+  const reach = (f: string, t: number, project: ProjectRef, area: string) => {
+    put(f, t, { kind: 'work', id: `${f}-${t}`, tool: 'Read', place: { kind: 'project', project, area } });
+    put(f, t + 700, { kind: 'work-end', id: `${f}-${t}`, ok: true });
+    put(f, t + 700, { kind: 'fuel', used: 90_000, window: 200_000, windowGuess: true });
+  };
+  if (scene === 'states' || scene === 'stop') {
+    open('x-hold', start, other(0), 'claude-fable-5-2');
+    reach('x-hold', start + 500, other(0), 'src');
+    put('x-hold', now - 22_000, { kind: 'hold', reason: 'question', certainty: 'observed' });
+    open('x-likely', start, other(1), 'claude-haiku-5-5');
+    reach('x-likely', start + 500, other(1), 'src');
+    put('x-likely', now - 20_000, { kind: 'hold', reason: 'permission', certainty: 'inferred' });
+    open('x-lost', now - 290_000, other(2), 'claude-sonnet-5-6');
+    reach('x-lost', now - 289_000, other(2), 'src');
+    reach('x-lost', now - 270_000, other(2), 'tests');
+    open('x-down', start, other(3), 'claude-opus-5-6');
+    reach('x-down', start + 500, other(3), 'src');
+    put('x-down', now - 24_000, { kind: 'land', outcome: 'error', fault: 'server' });
+    open('x-rough', start, other(4), 'claude-sonnet-5-6');
+    for (let i = 0; i < 14; i++) {
+      const t = start + 1000 + i * 9000;
+      put('x-rough', t, { kind: 'work', id: `r${i}`, tool: 'Bash', place: { kind: 'project', project: other(4), area: i % 2 ? 'src' : 'tests' } });
+      put('x-rough', t + 600, { kind: 'work-end', id: `r${i}`, ok: false });
+    }
+    put('x-rough', start + 1500, { kind: 'refuel' });
+    open('x-tank', start, other(5), 'claude-fable-5-2');
+    reach('x-tank', start + 500, other(5), 'docs');
+    put('x-tank', now - 2000, { kind: 'refuel' });
+    for (let i = 0; i < 4; i++) {
+      const f = `x-park${i}`;
+      open(f, now - 200_000 + i * 900, other(6), ['claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'][i]!);
+      reach(f, now - 198_000 + i * 900, other(6), 'src');
+      put(f, now - 150_000, { kind: 'land', outcome: 'done' });
+    }
   }
-
-  begin('demo-tanker', lantern, start - 200_000, 'claude-opus-5-6', 'Write the import guide');
-  fly('demo-tanker', lantern, start - 190_000, 230, 90_000);
-  fly('demo-tanker', lantern, start + 51_000, 700, 30_000);
-  out.push({ ...base('demo-tanker', start + 50_000), kind: 'refuel', before: 180_000, after: 30_000 });
-
-  // A swarm of thirty.
-  begin('demo-swarm', orchard, start - 100_000, 'claude-fable-5-2', 'Check every page for broken links');
-  for (let k = 0; k < 30; k++) {
-    const flight = `demo-swarm/${k}`;
-    const t = start - 80_000 + k * 400;
-    out.push({ ...base('demo-swarm', t), kind: 'work', id: `sw${k}`, tool: 'Agent', place: { kind: 'here' }, spawns: true });
-    out.push({ ...base(flight, t + 100), kind: 'open', project: orchard, parent: 'demo-swarm', spawnId: `sw${k}`, model: 'claude-haiku-5-5', agentType: 'Explore' });
-    out.push({ ...base(flight, t + 200), kind: 'prompt', origin: 'auto' });
-    fly(flight, orchard, t + 300, 600, 5000);
+  if (scene === 'stop') {
+    // Repeated, because the next fuel reading from any flight ends it.
+    for (let i = 0; i < 400; i++) put('x-hold', now + 2000 + i * 100, { kind: 'fault', fault: 'rate_limit', until: now + 3_600_000 });
   }
-
-  const extra = Number(process.env.RADAR_DEMO_FLIGHTS ?? '0');
-  for (let k = 0; k < extra; k++) {
-    const project = [...PROJECTS, ...MORE][k % 6]!;
-    begin(`demo-extra-${k}`, project, start - 60_000 + k * 500, MODELS[k % MODELS.length]!, 'Extra traffic');
-    fly(`demo-extra-${k}`, project, start - 58_000 + k * 500, 600, 10_000 + k * 1500);
+  if (scene === 'busy') {
+    for (let i = 0; i < 6; i++) {
+      const f = `x-lead${i}`;
+      open(f, start + i * 1500, other(i), ['claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'][i % 4]!);
+      fly(f, other(i), start + 2000 + i * 1500, 240, 20_000 * i);
+    }
+    for (let i = 0; i < 48; i++) {
+      const lead = i < 30 ? 0 : 1 + (i % 5);
+      const f = `x-lead${lead}/s${i}`;
+      const t = now + (i < 30 ? 7000 + i * 40 : -20_000 + i * 200);
+      open(f, t, other(lead), 'claude-sonnet-5-6', `x-lead${lead}`);
+      fly(f, other(lead), t + 2500, 120, 5000);
+    }
   }
-
-  if (process.env.RADAR_DEMO_STOP) {
-    const until = process.env.RADAR_DEMO_STOP === 'known' ? start + 3_600_000 : undefined;
-    const hit = start + 44_000;
-    // Any later response would end the stop, so there are none.
-    for (let i = out.length - 1; i >= 0; i--) if (out[i]!.kind === 'fuel' && out[i]!.t >= hit) out.splice(i, 1);
-    out.push({ ...base('demo-tanker', hit), kind: 'fault', fault: 'rate_limit', until });
-  }
+  return out;
 }
 
 export function createDemoAdapter(): SourceAdapter {
@@ -180,15 +168,14 @@ export function createDemoAdapter(): SourceAdapter {
 
   return {
     id: 'demo',
-    async start(sink: SourceSink, options: SourceStartOptions): Promise<void> {
+    async start(sink: SourceSink, _options: SourceStartOptions): Promise<void> {
       stopped = false;
       // Start a little in the past so the sky is not empty on launch.
-      const queue = process.env.RADAR_DEMO_EMPTY ? [] : script(Date.now() - 45_000);
+      const queue = script(Date.now() - 45_000);
       const now = Date.now();
       const past = queue.filter((e) => e.t <= now);
       let next = past.length;
       sink.status({ id: 'demo', state: 'ok' });
-      sink.emit(backfill(options.since, now - 45_000, PROJECTS));
       sink.emit(past);
       timer = setInterval(() => {
         if (stopped) return;

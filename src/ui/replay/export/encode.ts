@@ -114,6 +114,8 @@ export async function encodeClip(
   const renderer = createRenderer();
   try {
     encoder.configure(format.config);
+    // Fonts and saved airport sites must be in before the first frame is drawn.
+    await renderer.ready();
     const composer = createComposer(renderer, spec, palette());
     for (let i = 0; i < frames; i++) {
       signal.throwIfAborted();

@@ -319,6 +319,12 @@ export function waterNameBoxes(ctx: Canvas2D, zoom: number): Box[] {
   return out;
 }
 
+/** The same for the soundings printed from afar. */
+export function soundingBoxes(zoom: number): Box[] {
+  if (zoom >= 1.25) return [];
+  return geography().soundings.filter((s) => s.rank === 0).map((s) => ({ x: s.x * zoom - 11, y: s.y * zoom - 7, w: 22, h: 14 }));
+}
+
 function drawWaterName(ctx: Canvas2D, v: View, n: WaterName, taken: Occupied): void {
   const { marks, boxes } = layoutWaterName(ctx, v.zoom, n);
   const here = boxes.map((b) => ({ ...b, x: b.x + v.ox, y: b.y + v.oy }));

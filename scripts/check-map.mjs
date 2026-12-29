@@ -140,7 +140,7 @@ try {
   await win.keyboard.press('0');
   await settle();
   const beside = await camera();
-  check('the whole chart is framed beside the open panel', beside.zoom < home.zoom * 0.95, show(beside));
+  check('opening the panel keeps the scale of the whole chart', near(beside.zoom, home.zoom, 0.001), show(beside));
   check('no page errors', errors.length === 0, errors[0] ?? '');
 } finally {
   await app.close();

@@ -11,10 +11,10 @@ import { drawFields, drawLabel, layoutAirportLabels, print, type AirportLabel } 
 import { Occupied, textWidth, type Box } from './labels';
 import { BAND, drawGroundStop, drawMargin, drawTitle } from './margin';
 import { fontsReady, mono, readPalette, type Palette } from './palette';
-import { drawLettering, drawPrint, waterNameBoxes } from './print';
+import { drawLettering, drawPrint, soundingBoxes, waterNameBoxes } from './print';
 import { LENGTH, shapeFor, traceAircraft } from './silhouettes';
 import { isDemo, loadSites, sitesFor } from './siteBook';
-import { clampCamera, craftScale, escortScale, FOOT, homeCamera, MARGIN, SHEET, symbolScale, viewOf, type View } from './view';
+import { clampCamera, craftScale, escortScale, FOOT, homeCamera, MARGIN, SHEET, symbolScale, viewOf, withinWorld, type View } from './view';
 
 const TRAIL = { everyMs: 1000, dots: 10 } as const;
 const RING_MS = 4200;
@@ -91,7 +91,7 @@ const lengthOf = (v: FlightView, p: Pose, zoom: number): number =>
   LENGTH[shapeFor(v.airframe)] * craftScale(zoom) * p.scale * (v.depth > 0 ? escortScale(zoom) : 1);
 
 /** Whose block stays put when two want the same space. */
-const rankOf = (v: FlightView, full: boolean): number => (v.status === 'holding' ? 3 : full ? 2 : v.status === 'diverted' ? 1 : 0);
+const rankOf = (v: FlightView, full: boolean): number => (v.status === 'holding' ? 3 : full ? 2 : v.status === 'diverted' || v.status === 'lost' ? 1 : 0);
 
 class Renderer implements ChartRenderer {
   private c: Palette = readPalette();
@@ -130,14 +130,18 @@ class Renderer implements ChartRenderer {
     motion.frame(t);
     const world = worldAt(history, t);
     // The chart gives way to the ground stop band rather than running under it.
-    if (world.groundStop) v.top += Math.round(BAND * smooth((t - world.groundStop.since) / 240));
+    if (world.groundStop) {
+      v.top += Math.round(BAND * smooth((t - world.groundStop.since) / 240));
+      withinWorld(v);
+    }
     this.measure = ctx;
     if (this.worldsOf !== history) {
       this.worldsOf = history;
       this.worlds.clear();
     }
 
-    this.drawBase(f, v, world);
+    const labels = this.airportLabels(world, motion, v.zoom, history, naming, f.selected);
+    this.drawBase(f, v, world, labels);
 
     const selected = f.selected ? history.flights.get(f.selected) : undefined;
     const family = new Set<string>();
@@ -168,8 +172,14 @@ class Renderer implements ChartRenderer {
     if (selected) this.drawFamily(ctx, v, craft, selected.key, selected.parent, motion, t);
     this.drawTrails(ctx, v, craft, motion, t, f);
     this.drawHolds(ctx, v, craft, motion, t, f.still === true, f.viewT ?? t);
-    this.drawCraft(ctx, v, craft, f, selected !== undefined ? family : null);
-    this.drawCovered(ctx, v, craft, world.airports, f);
+    // Codes and names print over passing traffic, but never over a flight that
+    // is holding, lost, down or selected.
+    this.hits = [];
+    const kin = selected !== undefined ? family : null;
+    const above = (x: Craft) => rankOf(x.v, x.v.key === f.selected) > 0;
+    this.drawCraft(ctx, v, craft.filter((x) => !above(x)), f, kin);
+    this.drawLabels(ctx, v, craft.filter(above), labels, f);
+    this.drawCraft(ctx, v, craft.filter(above), f, kin);
     this.drawBlocks(ctx, v, craft, f, motion);
 
     drawMargin(ctx, v, this.c, f.corner);
@@ -180,7 +190,7 @@ class Renderer implements ChartRenderer {
   // ----------------------------------------------------------- the chart --
 
   /** The printed chart and its airports, redrawn only when the view of them changes. */
-  private drawBase(f: Frame, v: View, world: WorldView): void {
+  private drawBase(f: Frame, v: View, world: WorldView, labels: AirportLabel[]): void {
     const { history, t, naming } = f;
     const sites = sitesFor(history);
     let marks = 0;
@@ -192,7 +202,7 @@ class Renderer implements ChartRenderer {
     }
     const closed = world.groundStop !== null;
     const key = [
-      v.width, v.height, v.dpr, v.ox, v.oy, v.zoom, this.id(history), this.id(naming), marks, closed,
+      v.width, v.height, v.dpr, v.ox, v.oy, v.zoom, this.id(labels), this.id(naming), marks, closed,
       world.airports.length ? naming.code(world.airports[0]!) : '', newest < 1 ? Math.floor(newest * 40) : '',
     ].join('|');
     const pw = Math.round(v.width * v.dpr);
@@ -204,7 +214,7 @@ class Renderer implements ChartRenderer {
       drawPrint(b, v, this.c);
       const taken = new Occupied();
       // Lettering avoids airfields, so they are laid out first but drawn last.
-      const layer = { airports: world.airports, field: sites.field, usedSites: sites.used(), naming, closed };
+      const layer = { airports: world.airports, field: sites.field, usedSites: sites.used(), naming, labels, closed };
       drawFields(b, v, this.c, layer, taken);
       drawLettering(b, v, this.c, taken);
       this.baseKey = key;
@@ -361,7 +371,6 @@ class Renderer implements ChartRenderer {
 
   private drawCraft(ctx: Canvas2D, vw: View, craft: Craft[], f: Frame, family: Set<string> | null): void {
     const { c } = this;
-    this.hits = [];
     ctx.lineJoin = 'round';
     for (const x of craft) {
       const { v: view, p } = x;
@@ -474,33 +483,52 @@ class Renderer implements ChartRenderer {
     return w;
   }
 
-  /** Label positions for a set of airports. New airports are rare, so the last answer usually stands. */
-  private airportLabels(airports: Airport[], zoom: number, h: History, naming: Naming): AirportLabel[] {
-    const key = `${this.id(h)}|${this.id(naming)}|${zoom}|${airports.length}`;
+  /**
+   * Label positions for the airports on the chart. They stand clear of lost
+   * and diverted flights, which stay where they are; the answer changes only
+   * when one of those, or an airport, appears.
+   */
+  private airportLabels(world: WorldView, motion: Motion, zoom: number, h: History, naming: Naming, selected?: string | null): AirportLabel[] {
+    const avoid: Box[] = [];
+    let key = `${this.id(h)}|${this.id(naming)}|${zoom}|${world.airports.length}`;
+    for (const f of world.flights) {
+      if (f.status !== 'lost' && f.status !== 'diverted') continue;
+      const p = motion.poseAt(f.key, world.t);
+      if (!p?.still || p.aboard) continue;
+      const r = clearance(lengthOf(f, p, zoom), f.key === selected) + 2;
+      avoid.push({ x: p.x * zoom - r, y: p.y * zoom - r, w: r * 2, h: r * 2 });
+      key += `|${p.x.toFixed(1)},${p.y.toFixed(1)},${r.toFixed(1)}`;
+    }
     let out = this.labels.get(key);
     if (!out) {
       if (this.labels.size > 24) this.labels.clear();
-      this.labels.set(key, (out = layoutAirportLabels(this.measure!, zoom, airports, sitesFor(h).field, naming)));
+      this.labels.set(key, (out = layoutAirportLabels(this.measure!, zoom, world.airports, sitesFor(h).field, naming, avoid)));
     }
     return out;
   }
 
-  /** An airport's code and name stay readable even while something passes over them. */
-  private drawCovered(ctx: Canvas2D, v: View, craft: Craft[], airports: Airport[], f: Frame): void {
-    if (craft.length === 0) return;
-    for (const l of this.airportLabels(airports, v.zoom, f.history, f.naming)) {
-      const under = [l.codeBox, l.nameBox].some(
-        (b) =>
-          b !== null &&
-          craft.some((x) => {
-            const r = x.size / 2;
-            const bx = v.ox + b.x;
-            const by = v.oy + b.y;
-            return x.x + r > bx && x.x - r < bx + b.w && x.y + r > by && x.y - r < by + b.h;
-          }),
-      );
-      if (under) drawLabel(ctx, v, this.c, l);
-    }
+  private soft = new Map<number, Box[]>();
+  private softBoxes(zoom: number): Box[] {
+    let out = this.soft.get(zoom);
+    if (!out) this.soft.set(zoom, (out = [...waterNameBoxes(this.measure!, zoom), ...soundingBoxes(zoom)]));
+    return out;
+  }
+
+  /** Codes and names, each fading out where it would run under one of `above`. */
+  private drawLabels(ctx: Canvas2D, v: View, above: Craft[], labels: AirportLabel[], f: Frame): void {
+    const strength = (b: Box | null): number => {
+      if (!b) return 0;
+      let deep = 0;
+      for (const x of above) {
+        const r = clearance(x.size, x.v.key === f.selected);
+        const bx = v.ox + b.x;
+        const by = v.oy + b.y;
+        deep = Math.max(deep, Math.min(Math.min(bx + b.w, x.x + r) - Math.max(bx, x.x - r), Math.min(by + b.h, x.y + r) - Math.max(by, x.y - r)) * x.alpha);
+      }
+      return 1 - smooth(deep / 4);
+    };
+    for (const l of labels) drawLabel(ctx, v, this.c, l, strength(l.codeBox), strength(l.nameBox));
+    ctx.globalAlpha = 1;
   }
 
   private sizeOf(lines: Line[]): { w: number; h: number } {
@@ -563,12 +591,12 @@ class Renderer implements ChartRenderer {
         const s = sites.field(a.id);
         return { x: s.x * zoom - reach, y: s.y * zoom - reach, w: reach * 2, h: reach * 2 };
       });
-      for (const l of this.airportLabels(w.airports, zoom, history, naming)) {
+      for (const l of this.airportLabels(w, motion, zoom, history, naming, f.selected)) {
         fixed.push(l.codeBox);
         if (l.nameBox) fixed.push(l.nameBox);
       }
       const { x0, y0, x1, y1 } = SHEET;
-      return { items, fixed, soft: waterNameBoxes(this.measure!, zoom), sheet: { x0: x0 * zoom, y0: y0 * zoom, x1: x1 * zoom, y1: y1 * zoom } };
+      return { items, fixed, soft: this.softBoxes(zoom), sheet: { x0: x0 * zoom, y0: y0 * zoom, x1: x1 * zoom, y1: y1 * zoom } };
     };
     if (craft.every((x) => x.lines.length === 0)) return;
     const { from, to, mix } = this.layouts.spots(f.t, scene);
@@ -578,7 +606,7 @@ class Renderer implements ChartRenderer {
     const byKey = new Map(this.hits.map((h) => [h.key, h]));
     const put: Box[] = [];
     const names: Box[] = [];
-    for (const l of this.airportLabels(this.worldFor(history, f.t).airports, v.zoom, history, naming)) {
+    for (const l of this.airportLabels(this.worldFor(history, f.t), motion, v.zoom, history, naming, f.selected)) {
       for (const b of [l.codeBox, l.nameBox]) if (b) names.push({ ...b, x: v.ox + b.x, y: v.oy + b.y });
     }
     const inOrder = craft
@@ -625,21 +653,24 @@ class Renderer implements ChartRenderer {
       if (shown > x.alpha * 0.5) put.push({ x: bx, y: by, w, h });
 
       // The leader runs from the aircraft to the nearest point of the block.
-      if (!short(x.lines, x.v) && x.v.status !== 'lost') {
+      if (!short(x.lines, x.v)) {
+        const lost = x.v.status === 'lost';
         const nx = Math.min(bx + w + 3, Math.max(bx - 3, x.x));
         const ny = Math.min(by + h - 2, Math.max(by + 4, x.y));
         const dx = nx - x.x;
         const dy = ny - x.y;
         const d = Math.sqrt(dx * dx + dy * dy);
         const start = x.v.key === f.selected ? r : x.size * 0.36;
-        if (d > start + 3) {
+        if (d > start + (lost ? 9 : 3)) {
+          if (lost) ctx.setLineDash([3, 3]);
           ctx.strokeStyle = x.lines[0]!.ink;
-          ctx.globalAlpha = shown * 0.55;
+          ctx.globalAlpha = shown * (lost ? 0.9 : 0.55);
           ctx.lineWidth = 0.75;
           ctx.beginPath();
           ctx.moveTo(x.x + (dx / d) * start, x.y + (dy / d) * start);
           ctx.lineTo(nx, ny);
           ctx.stroke();
+          ctx.setLineDash([]);
         }
       }
       ctx.globalAlpha = shown;

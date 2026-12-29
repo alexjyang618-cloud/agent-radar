@@ -76,7 +76,7 @@ export function drawMargin(ctx: Canvas2D, v: View, c: Palette, corner = 0): void
     if (x > r - 24) break;
     if (x < l + 24) continue;
     const text = degrees(i * step, 'E', 'W');
-    if (x > corner + 24) ctx.fillText(text, x, t - gap + 0.5);
+    if (corner === 0 || x - ctx.measureText(text).width / 2 > corner + 8) ctx.fillText(text, x, t - gap + 0.5);
     ctx.fillText(text, x, b + gap + 0.5);
   }
   for (let j = Math.ceil(GRID.latAt((b - v.oy) / v.zoom) / step); ; j++) {

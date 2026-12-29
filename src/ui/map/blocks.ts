@@ -132,7 +132,7 @@ function settle(before: Layout | null, scene: Scene): Layout {
         if (other !== it) sum += overlap(x, y, w, h, other.x - other.r, other.y - other.r, other.r * 2, other.r * 2);
       }
       for (const f of scene.fixed) sum += overlap(x, y, w, h, f.x, f.y, f.w, f.h) * 1.5;
-      for (const f of scene.soft) sum += overlap(x, y, w, h, f.x, f.y, f.w, f.h) * 0.5;
+      for (const f of scene.soft) sum += overlap(x - 2, y - 2, w + 4, h + 4, f.x, f.y, f.w, f.h);
       if (spot >= SIDES.length) {
         // A leader should not run through anything either.
         const lx = Math.min(x + w, Math.max(x, it.x)) - it.x;

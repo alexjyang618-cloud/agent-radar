@@ -312,22 +312,37 @@ function hachures(relief: Grid): Float32Array {
   return Float32Array.from(out);
 }
 
+/**
+ * Depths, scattered as a survey leaves them: taken in random order, each kept
+ * only if it is far enough from those already there. The first rank is the
+ * sparsest and shows from afar; the others fill in as you zoom. Deep water was
+ * sounded less often.
+ */
 function soundings(sea: Grid, land: Grid): Sounding[] {
-  const out: Sounding[] = [];
-  const cell = 46;
+  const cell = 40;
+  const all: Array<Sounding & { order: number; room: number }> = [];
   for (let j = 0; EXTENT.y0 + j * cell < EXTENT.y1; j++) {
     for (let i = 0; EXTENT.x0 + i * cell < EXTENT.x1; i++) {
-      const x = EXTENT.x0 + (i + 0.15 + 0.7 * hash2(i, j, SEED + 71)) * cell;
-      const y = EXTENT.y0 + (j + 0.15 + 0.7 * hash2(i, j, SEED + 72)) * cell;
+      const x = EXTENT.x0 + (i + hash2(i, j, SEED + 71)) * cell;
+      const y = EXTENT.y0 + (j + hash2(i, j, SEED + 72)) * cell;
       if (sample(land, x, y) > -9) continue;
       const v = -sample(sea, x, y);
       // Fathoms: gentle on the shelf, falling away past it.
       const depth = Math.max(2, Math.round(v * 0.55 + Math.max(0, v - 60) * 1.4));
-      const rank = i % 4 === 0 && j % 4 === 0 ? 0 : (i + j) % 2 === 0 && i % 2 === 0 ? 1 : (i + j) % 2 === 0 ? 2 : 3;
-      out.push({ x, y, depth, rank });
+      const room = (0.75 + 0.75 * hash2(i, j, SEED + 74)) * (depth > 200 ? 1.55 : depth > 100 ? 1.2 : 1);
+      all.push({ x, y, depth, rank: 0, order: hash2(i, j, SEED + 73), room });
     }
   }
-  return out.sort((a, b) => a.rank - b.rank);
+  all.sort((a, b) => a.order - b.order);
+  const out: Sounding[] = [];
+  [170, 96, 66, 46].forEach((apart, rank) => {
+    for (const s of all) {
+      const d = (apart * s.room) ** 2;
+      if (out.some((o) => (o.x - s.x) ** 2 + (o.y - s.y) ** 2 < d)) continue;
+      out.push({ x: s.x, y: s.y, depth: s.depth, rank });
+    }
+  });
+  return out;
 }
 
 function peaks(relief: Grid): Geography['peaks'] {

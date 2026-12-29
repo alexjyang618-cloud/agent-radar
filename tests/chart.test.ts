@@ -4,7 +4,7 @@ import { PLAIN } from '../src/core/names';
 import type { Canvas2D } from '../src/ui/map/api';
 import { layoutAirportLabels } from '../src/ui/map/fields';
 import { spotOffset, swing } from '../src/ui/map/blocks';
-import { FOOT, homeCamera, MARGIN, symbolScale } from '../src/ui/map/view';
+import { bringClear, clampCamera, FOOT, homeCamera, homeWithin, MARGIN, symbolScale, viewOf, WORLD } from '../src/ui/map/view';
 import { ROSE } from '../src/core/chart/features';
 import type { Airport } from '../src/core/world';
 
@@ -91,6 +91,36 @@ describe('chart', () => {
         const p = swing(a, b, f, r * 0.8, w, h);
         const inside = p.x < r * 0.45 && p.x + w > -r * 0.45 && p.y < r * 0.45 && p.y + h > -r * 0.45;
         expect(inside, `${from} to ${to} at ${f.toFixed(2)}`).toBe(false);
+      }
+    }
+  });
+
+  it('never shows past the drawn world, and keeps its scale when the panel opens', () => {
+    for (const [w, h] of [[960, 504], [960, 1100], [1100, 640], [1280, 704], [1920, 984], [2560, 984], [3440, 1344]] as const) {
+      for (const left of [0, 296]) for (const right of [0, 344]) for (const top of [0, 20, 52]) {
+        const inset = { left, right, top, bottom: 0 };
+        const at = `${w}x${h} ${left} ${right} ${top}`;
+        const cams = [homeWithin(w, h, inset)];
+        expect(cams[0]!.zoom, at).toBeCloseTo(homeWithin(w, h, { ...inset, right: 0 }).zoom, 9);
+        for (const x of [-9000, -60, 700, 1660, 9000]) for (const y of [-9000, -40, 500, 1040, 9000]) for (const zoom of [0.01, 0.4, 1, 5]) {
+          cams.push(clampCamera({ x, y, zoom }, w, h, inset));
+        }
+        for (const camera of cams) {
+          const v = viewOf({ width: w, height: h, dpr: 1, camera, inset } as Parameters<typeof viewOf>[0]);
+          expect(v.left, at).toBeGreaterThanOrEqual(v.ox + WORLD.x0 * v.zoom - 1e-6);
+          expect(v.right, at).toBeLessThanOrEqual(v.ox + WORLD.x1 * v.zoom + 1e-6);
+          expect(v.top, at).toBeGreaterThanOrEqual(v.oy + WORLD.y0 * v.zoom - 1e-6);
+          expect(v.bottom, at).toBeLessThanOrEqual(v.oy + WORLD.y1 * v.zoom + 1e-6);
+          // Paper shows only where the world is truly too small for the window.
+          if (h / camera.zoom < WORLD.y1 - WORLD.y0) expect(v.top, at).toBeCloseTo(top + MARGIN, 6);
+        }
+        for (const s of SITES) {
+          const c = homeWithin(w, h, inset, s);
+          const x = w / 2 + (s.x - c.x) * c.zoom;
+          expect(x, `${at} ${s.x},${s.y}`).toBeGreaterThan(left + MARGIN + 8);
+          expect(x, `${at} ${s.x},${s.y}`).toBeLessThan(w - right - MARGIN - 8);
+          expect(bringClear(c, s, w, h, inset).x).toBeCloseTo(c.x, 6);
+        }
       }
     }
   });

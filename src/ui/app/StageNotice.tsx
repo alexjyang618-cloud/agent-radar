@@ -8,6 +8,8 @@ export function StageNotice() {
   const s = useStore();
   const world = useWorld(1);
 
+  // The board says all of this in its own header and on its own flaps.
+  if (s.view === 'board') return null;
   if (!s.connected) return <p className="stage-note">Starting</p>;
 
   const source = s.status?.sources.find((x) => x.id === 'claude-code');

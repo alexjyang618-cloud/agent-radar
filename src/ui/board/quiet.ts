@@ -26,7 +26,9 @@ export function sourceTrouble(s: Situation): string | null {
 
 /** Why there are no flights. Only meaningful when there are none. */
 export function quietReason(s: Situation, t: number): Quiet {
-  if (!s.connected) return { flaps: 'CONNECTING', note: 'Reading session files.', sentence: 'Connecting. Reading session files.' };
+  if (!s.connected || s.status?.loading) {
+    return { flaps: 'CONNECTING', note: 'Reading session files.', sentence: 'Connecting. Reading session files.' };
+  }
   const trouble = sourceTrouble(s);
   if (trouble) return { flaps: 'NO SIGNAL', note: trouble, sentence: trouble };
   if (!s.isLive()) {

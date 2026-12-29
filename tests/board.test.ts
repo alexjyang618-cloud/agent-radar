@@ -217,7 +217,9 @@ describe('small print', () => {
     expect(shortHost('web.dev')).toBe('web.dev');
   });
   it('says why the board is empty', () => {
-    const status = (state: 'ok' | 'error') => ({ mode: 'live' as const, since: 0, appVersion: '0', sources: [{ id: 'claude-code' as const, state, message: state === 'error' ? 'Cannot read.' : undefined }] });
+    const status = (state: 'ok' | 'error') => ({ mode: 'live' as const, since: 0, appVersion: '0',
+      precise: false,
+      loading: false, sources: [{ id: 'claude-code' as const, state, message: state === 'error' ? 'Cannot read.' : undefined }] });
     const s = (connected: boolean, state: 'ok' | 'error', live = true) => ({ connected, status: status(state), isLive: () => live });
     expect(quietReason(s(false, 'ok'), T0).flaps).toBe('CONNECTING');
     expect(quietReason(s(true, 'error'), T0)).toMatchObject({ flaps: 'NO SIGNAL', sentence: 'Cannot read.' });

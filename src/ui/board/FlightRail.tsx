@@ -84,7 +84,12 @@ function ClosedRail({ world }: { world: WorldView }) {
     <button className="rail-tab" onClick={() => store.setRailOpen(true)} title="Open the flight list">
       <StripsMark />
       <span>Flights</span>
-      {holding > 0 && <span className="mono rail-tab-holding">{holding} HOLDING</span>}
+      {holding > 0 && (
+        <span className="mono rail-tab-holding">
+          {world.likelyHolds > 0 ? '~' : ''}
+          {holding} HOLDING
+        </span>
+      )}
       {diverted > 0 && <span className="mono rail-tab-failed">{diverted} DIVERTED</span>}
     </button>
   );

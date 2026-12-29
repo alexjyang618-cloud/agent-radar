@@ -85,7 +85,8 @@ export function statusSentence(v: FlightView): string {
     case 'parked':
       if (v.neverDeparted) return 'Not started';
       if (v.returned) return 'Back with its parent';
-      if (v.outcome === 'interrupted') return 'Stopped by you';
+      // Only say who stopped it when that was recorded. Otherwise it just stopped.
+      if (v.outcome === 'interrupted') return v.stoppedByUser ? 'Stopped by you' : 'Stopped before it finished';
       return 'Finished. Ready for the next prompt';
   }
 }

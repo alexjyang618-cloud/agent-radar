@@ -68,10 +68,12 @@ export function ExportPanel({ onRange, onClose }: ExportPanelProps) {
   // playhead is put somewhere, not while replay is running.
   const { replay } = s;
   useEffect(() => {
-    if (working || replay?.playing) return;
+    // Once a clip exists (saved, or made and not yet saved) the moment it
+    // covers is settled. Moving it would discard the clip and its message.
+    if (working || replay?.playing || phase.kind !== 'ready') return;
     const id = setTimeout(() => setAnchor(replay ? replay.t : Date.now()), 100);
     return () => clearTimeout(id);
-  }, [replay, working]);
+  }, [replay, working, phase.kind]);
 
   const rec = s.selected ? s.history.flights.get(s.selected) : undefined;
   const follow = rec && followSelected ? rec.key : null;

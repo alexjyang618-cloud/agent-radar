@@ -35,7 +35,8 @@ fs.mkdirSync(out, { recursive: true });
 fs.mkdirSync(dataDir, { recursive: true });
 
 const mode = flag('live') ? '--live' : '--demo';
-const env = { ...process.env, RADAR_DATA_DIR: dataDir };
+// Electron's own download cache stays inside the repository too.
+const env = { ...process.env, RADAR_DATA_DIR: dataDir, electron_config_cache: path.resolve('tmp/cache/electron') };
 if (opt('claude-dir', '')) env.RADAR_CLAUDE_DIR = path.resolve(opt('claude-dir', ''));
 
 const app = exe

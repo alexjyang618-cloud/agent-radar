@@ -141,7 +141,8 @@ export class Engine {
 
   /** Reload with history going back to `since`. Used by replay to open an earlier day. */
   async loadSince(since: number): Promise<void> {
-    if (since >= this.since) return;
+    // Already covered, but perhaps still loading: wait for it either way.
+    if (since >= this.since) return this.starting;
     this.since = since;
     this.starting = this.restart();
     await this.starting;
@@ -176,8 +177,11 @@ export class Engine {
 
   private async restart(): Promise<void> {
     const generation = ++this.generation;
-    await Promise.all(this.adapters.map((a) => a.stop().catch(() => undefined)));
+    const stopping = this.adapters;
     this.adapters = [];
+    await Promise.all(stopping.map((a) => a.stop().catch(() => undefined)));
+    // Another restart began while the old sources were stopping. It owns the next start.
+    if (generation !== this.generation) return;
     this.events = [];
     this.sourceStatus.clear();
     this.loading = true;

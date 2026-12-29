@@ -91,7 +91,7 @@ interface OpenCall {
 /** An event without the fields every event shares. */
 type Draft<T = RadarEvent> = T extends RadarEvent ? Omit<T, 'flight' | 'source'> : never;
 
-const TURN_ENDS = new Set(['end_turn', 'stop_sequence', 'refusal']);
+const TURN_ENDS = new Set(['end_turn', 'stop_sequence', 'refusal', 'max_tokens']);
 /** The first version measured to write `call-started`. */
 const STARTS_SINCE = [2, 1, 352] as const;
 
@@ -302,14 +302,16 @@ export class FlightTranslator {
     }
     if (calls > 0) return;
 
-    const ends = TURN_ENDS.has(asString(message['stop_reason']) ?? '');
+    const stopReason = asString(message['stop_reason']) ?? '';
+    const ends = TURN_ENDS.has(stopReason);
     if (id !== undefined && id === this.landedMessage) return;
     if (!ends) {
       this.fly(t, true);
       return;
     }
     if (!this.inTurn) this.fly(t, true);
-    if (spoke) {
+    // A response cut off at the token limit is often continued. Land only if nothing follows.
+    if (spoke && stopReason !== 'max_tokens') {
       this.landedMessage = id;
       this.land(t, 'done');
     } else {
@@ -406,11 +408,15 @@ export class FlightTranslator {
       if (!this.opened || !name || this.knownCalls.has(id)) return;
       this.fly(t, false);
       this.issue(id, name, asObject(o['input']) ?? {}, t, t);
+      // It is running, so it is not what any wait on the user is about.
+      this.send({ kind: 'resume', t, id });
       return;
     }
     if (call.startedAt !== undefined) return;
     call.startedAt = t;
-    if (call.holdAt !== undefined) this.send({ kind: 'resume', t: Math.max(t, call.holdAt), id });
+    // Always said, not only after our own guess: a hook may have reported the
+    // wait, and only this line tells anyone that the call was let through.
+    this.send({ kind: 'resume', t: Math.max(t, call.holdAt ?? t), id });
   }
 
   // ------------------------------------------------------------------ user ----
@@ -434,7 +440,7 @@ export class FlightTranslator {
       }
     }
     if (text?.startsWith('[Request interrupted by user')) {
-      this.land(t, 'interrupted');
+      this.land(t, 'interrupted', undefined, true);
       return;
     }
     if (results > 0) {
@@ -562,14 +568,14 @@ export class FlightTranslator {
 
   // ------------------------------------------------------------- turn ends ----
 
-  private land(t: number, outcome: LandOutcome, fault?: FaultType): void {
+  private land(t: number, outcome: LandOutcome, fault?: FaultType, byUser = false): void {
     this.pendingEnd = undefined;
     if (!this.inTurn || !this.opened) return;
     let at = t;
     for (const call of this.calls.values()) if (call.holdAt !== undefined) at = Math.max(at, call.holdAt);
     this.inTurn = false;
     this.calls.clear();
-    this.send({ kind: 'land', t: at, outcome, ...(fault ? { fault } : {}) });
+    this.send({ kind: 'land', t: at, outcome, ...(fault ? { fault } : {}), ...(byUser ? { byUser: true } : {}) });
     if (this.sub) this.send({ kind: 'close', t: at });
   }
 
@@ -640,12 +646,30 @@ export function cleanTitle(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined;
   const s = raw
     .slice(0, 2_000)
+    // A link keeps only its host: paths and queries can carry names and tokens.
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>|]*/gi, (u) => {
+      try {
+        return new URL(u).hostname;
+      } catch {
+        return '';
+      }
+    })
+    // A path under a user's folder keeps its last part at most, and a bare home folder nothing.
+    .replace(/\b[a-z]:[\\/]users[\\/](?:[^"'<>|\n]*[\\/])?[^\s"'<>|]*/gi, (p) => leafBeyond(p, 3))
+    .replace(/(?<![\w.])\/mnt\/[a-z]\/users\/[^\s"'<>|]*/gi, (p) => leafBeyond(p, 4))
+    .replace(/(?<![\w.])\/(?:home|Users)\/[^\s"'<>|]*/g, (p) => leafBeyond(p, 2))
     .replace(/(?:\b[a-z]:[\\/]|\\\\|(?<![\w/:.])\/(?=[\w.-]+\/))[^\s"'<>|]*/gi, (p) => p.split(/[\\/]/).filter(Boolean).pop() ?? '')
     .replace(/[\s\u0000-\u001f]+/g, ' ')
     .trim();
   const chars = [...s];
   if (chars.length === 0) return undefined;
   return chars.length > RULES.titleChars ? `${chars.slice(0, RULES.titleChars - 1).join('').trimEnd()}…` : s;
+}
+
+/** The last part of a path, if the path goes deeper than `depth` parts; otherwise nothing. */
+function leafBeyond(p: string, depth: number): string {
+  const parts = p.split(/[\\/]/).filter(Boolean);
+  return parts.length > depth ? parts[parts.length - 1]! : '';
 }
 
 /**

@@ -17,6 +17,8 @@ export function lockDownProcess(): void {
   app.commandLine.appendSwitch('disable-component-update');
   app.commandLine.appendSwitch('disable-domain-reliability');
   app.commandLine.appendSwitch('no-pings');
+  // Without this Windows still goes looking for a proxy on the local network.
+  app.commandLine.appendSwitch('no-proxy-server');
 
   app.on('web-contents-created', (_event, contents) => {
     contents.on('will-navigate', (event) => event.preventDefault());

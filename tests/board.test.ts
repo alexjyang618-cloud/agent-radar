@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectRef, RadarEvent } from '../src/core/events';
-import { buildHistory, worldAt } from '../src/core/world';
-import { elapsedShort } from '../src/core/words';
+import { buildHistory, flightAt, worldAt } from '../src/core/world';
+import { elapsedShort, windowSize } from '../src/core/words';
 import { groupFlights } from '../src/ui/board/families';
-import { DRUMS, FLAP_MS, GLYPHS, SETTLE_MS, advance, aim, atRest, createCell, distance, fit, printable, windTo } from '../src/ui/board/flaps';
+import { DRUMS, FLAP_MS, GLYPHS, SETTLE_MS, advance, aim, atRest, createCell, distance, fit, printable, shorten, windTo } from '../src/ui/board/flaps';
 import { layoutBoard } from '../src/ui/board/layout';
 import { flightLog } from '../src/ui/board/log';
+import { openCalls } from '../src/ui/board/blocked';
+import { keepPlaces, layOut, pageRows, untidy } from '../src/ui/board/slots';
 import { quietReason } from '../src/ui/board/quiet';
 import { INK, PLACE_HOLD_MS, boardRows, paginate, shortHost, steadyPlaces, type BoardRow, type HeldPlace } from '../src/ui/board/rows';
 import { stepSelection, stripItems } from '../src/ui/board/strips';
@@ -145,6 +147,67 @@ describe('pages', () => {
   });
 });
 
+describe('rows that keep their place', () => {
+  const row = (id: string, block = id): BoardRow => ({ id, flight: id, block, cells: {} as BoardRow['cells'], ink: 0, detailInk: 0, spoken: '' });
+  const set = (urgent: string, rest: string) => ({ urgent: [...urgent].map((c) => row(c)), rest: [...rest].map((c) => row(c)) });
+  const show = (plan: ReturnType<typeof layOut>, rows: ReturnType<typeof set>) =>
+    plan.pages.map((_, i) => pageRows(plan, i, rows).map((r) => r?.id ?? '_').join(''));
+
+  it('leaves a blank where a flight left, and moves nothing else', () => {
+    const plan = layOut(set('', 'abcd'), 6);
+    expect(show(keepPlaces(plan, set('', 'acd')), set('', 'acd'))).toEqual(['a_cd']);
+  });
+  it('ignores a change of order until the next page turn', () => {
+    const plan = layOut(set('', 'abcd'), 6);
+    expect(show(keepPlaces(plan, set('', 'cdab')), set('', 'cdab'))).toEqual(['abcd']);
+    expect(show(layOut(set('', 'cdab'), 6), set('', 'cdab'))).toEqual(['cdab']);
+  });
+  it('puts a new flight in a blank row, then after the last', () => {
+    const gap = keepPlaces(layOut(set('', 'abc'), 6), set('', 'ac'));
+    expect(show(keepPlaces(gap, set('', 'acxy')), set('', 'acxy'))).toEqual(['axcy']);
+  });
+  it('adds a page when there is no room', () => {
+    const plan = keepPlaces(layOut(set('!', 'ab'), 3), set('!', 'abc'));
+    expect(show(plan, set('!', 'abc'))[0]).toBe('!ab');
+    expect(plan.pages).toHaveLength(2);
+  });
+  it('moves at once for a flight that needs the top, and closes up', () => {
+    const plan = keepPlaces(layOut(set('', 'abcd'), 6), set('', 'acd'));
+    expect(show(keepPlaces(plan, set('d', 'ac')), set('d', 'ac'))).toEqual(['dac']);
+  });
+  it('knows when a page wants tidying', () => {
+    const plan = layOut(set('d', 'abc'), 6);
+    expect(untidy(plan, new Set(['d']))).toBe(false);
+    expect(untidy(layOut(set('de', 'a'), 6), new Set(['e']))).toBe(true);
+    expect(untidy(keepPlaces(plan, set('d', 'ac')), new Set(['d']))).toBe(true);
+  });
+  it('leaves an answered flight where it is', () => {
+    const plan = layOut(set('d', 'abc'), 6);
+    expect(show(keepPlaces(plan, set('', 'abcd')), set('', 'abcd'))).toEqual(['dabc']);
+  });
+});
+
+describe('a held flight', () => {
+  const calls = (events: RadarEvent[], seconds: number) => {
+    const h = buildHistory(events);
+    const rec = h.flights.get('a')!;
+    const t = T0 + seconds * 1000;
+    const { waiting, running } = openCalls(rec, flightAt(h, rec, t)!, t);
+    return [waiting.map((w) => w.id), running.map((w) => w.id)];
+  };
+  const second: RadarEvent = { ...at('a', 3), kind: 'work', id: 'cmd', tool: 'Bash', place: { kind: 'here' } };
+  it('does not call the blocked tool running', () => {
+    expect(calls([...up('a'), second, { ...at('a', 5), kind: 'hold', reason: 'permission', certainty: 'observed', id: 'cmd' }], 9)).toEqual([['cmd'], ['a-w']]);
+  });
+  it('rules out what is known to have started when the source names no call', () => {
+    const events: RadarEvent[] = [...up('a'), second, { ...at('a', 4), kind: 'resume', id: 'a-w' }, hold('a', 5)];
+    expect(calls(events, 9)).toEqual([['cmd'], ['a-w']]);
+  });
+  it('has nothing waiting when it is not held', () => {
+    expect(calls([...up('a'), second], 9)).toEqual([[], ['a-w', 'cmd']]);
+  });
+});
+
 describe('board layout', () => {
   it.each([
     [1100, 604, 16],
@@ -209,8 +272,17 @@ describe('small print', () => {
     expect(flightLog(rec, 3).map((e) => e.t)).toEqual([3, 1]);
     expect(flightLog(rec, 10, 2)).toHaveLength(2);
   });
+  it('cuts long names where a part ends', () => {
+    expect(shorten('read-metrics', 10)).toBe('read');
+    expect(shorten('patterns.example', 10)).toBe('patterns');
+    expect(shorten('internationalise', 10)).toBe('internatio');
+    expect(shorten('src', 10)).toBe('src');
+  });
+  it('gives window sizes their usual names', () => {
+    expect([200_000, 1_000_000, 1_500_000, 128_000].map(windowSize)).toEqual(['200k', '1M', '1.5M', '128k']);
+  });
   it('says elapsed time to the minute', () => {
-    expect([0, 59_999, 60_000, 3_840_000].map(elapsedShort)).toEqual(['<1m', '<1m', '1m', '1h04m']);
+    expect([0, 59_999, 60_000, 3_840_000].map(elapsedShort)).toEqual(['<1m', '<1m', '1m', '1h 04m']);
   });
   it('never cuts a host into another one', () => {
     expect(shortHost('www.example.com')).toBe('example');

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { modelLabel } from '../../core/airframe';
 import type { FlightView, WorldView } from '../../core/world';
-import { elapsedShort, fuelText, placeWords, statusSentence, statusWord, troubleSentence } from '../../core/words';
+import { elapsedShort, fuelText, groundStopSentence, placeWords, statusSentence, statusWord, troubleSentence } from '../../core/words';
 import { store, useStore, useWorld } from '../app/store';
 import './rail.css';
-import { CloseMark, FailMark, FoldMark, FuelScale, HoldMark, StripsMark, ToMark } from './marks';
+import { shownSince } from './families';
+import { FailMark, FoldMark, FuelScale, HoldMark, StripsMark, ToMark } from './marks';
 import { quietReason, sourceTrouble } from './quiet';
 import { stepSelection, stripItems, type StripItem } from './strips';
 
@@ -44,8 +45,6 @@ export function FlightRail() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  if (!s.railOpen) return <ClosedRail world={world} />;
-
   const quiet = world.flights.length === 0 ? quietReason(s, world.t) : null;
   const trouble = quiet ? null : sourceTrouble(s);
   const toggle = (number: number) =>
@@ -55,15 +54,22 @@ export function FlightRail() {
       return next;
     });
 
+  // The tab lies under the rail, so sliding the rail away uncovers it.
   return (
-    <aside className="rail" aria-label="Flights">
+    <>
+    <RailTab world={world} hidden={s.railOpen} />
+    <aside className="rail" aria-label="Flights" data-open={s.railOpen} inert={!s.railOpen}>
       <header className="rail-header">
         <h2>Flights</h2>
-        <button className="rail-close" onClick={() => s.setRailOpen(false)} aria-label="Close the flight list" title="Close the flight list">
-          <CloseMark />
-        </button>
+        <button className="close" onClick={() => s.setRailOpen(false)} aria-label="Close the flight list" title="Close the flight list" />
       </header>
       {trouble && <p className="rail-note">{trouble}</p>}
+      {world.groundStop && (
+        <div className="rail-stop">
+          <h3>Ground stop</h3>
+          <p>{groundStopSentence(world.groundStop)}</p>
+        </div>
+      )}
       {quiet ? (
         <p className="rail-note">{quiet.sentence}</p>
       ) : (
@@ -74,14 +80,15 @@ export function FlightRail() {
         </div>
       )}
     </aside>
+    </>
   );
 }
 
 /** Shut, the rail is one tab. It still says who is waiting. */
-function ClosedRail({ world }: { world: WorldView }) {
+function RailTab({ world, hidden }: { world: WorldView; hidden: boolean }) {
   const { holding, diverted } = world.counts;
   return (
-    <button className="rail-tab" onClick={() => store.setRailOpen(true)} title="Open the flight list">
+    <button className="rail-tab" inert={hidden} onClick={() => store.setRailOpen(true)} title="Open the flight list">
       <StripsMark />
       <span>Flights</span>
       {holding > 0 && (
@@ -96,7 +103,8 @@ function ClosedRail({ world }: { world: WorldView }) {
 }
 
 function tone(v: FlightView): string {
-  if (v.status === 'holding') return 'amber';
+  // Solid amber is kept for a wait that was recorded.
+  if (v.status === 'holding') return v.hold?.certainty === 'inferred' ? 'amber-guess' : 'amber';
   if (v.status === 'diverted') return 'red';
   if (v.status === 'parked') return 'quiet';
   return v.status === 'lost' ? 'guess' : 'plain';
@@ -114,7 +122,7 @@ function Strip(props: {
       <button className="strip-swarm" aria-expanded={item.open} onClick={() => toggle(item.number)}>
         <FoldMark open={item.open} />
         <span>{item.count} subagents</span>
-        <span className="strip-swarm-count mono">{item.flying > 0 ? `${item.flying} EN ROUTE` : 'RETURNED'}</span>
+        <span className="strip-swarm-count mono">{item.flying > 0 ? `${item.flying} ${item.held ? 'HELD' : 'EN ROUTE'}` : 'RETURNED'}</span>
       </button>
     );
   }
@@ -153,10 +161,10 @@ function Strip(props: {
           </span>
         )}
         <span className="strip-state mono">
-          {v.status === 'holding' && <HoldMark />}
+          {v.status === 'holding' && <HoldMark guess={v.hold?.certainty === 'inferred'} />}
           {v.status === 'diverted' && <FailMark />}
           {statusWord(v)}
-          <span className="strip-age">{elapsedShort(world.t - v.statusSince)}</span>
+          <span className="strip-age">{elapsedShort(world.t - shownSince(v, world.groundStop))}</span>
         </span>
       </span>
       <span className="strip-fuel mono" title={v.fuel?.windowGuess ? 'Context left. The window size is assumed.' : 'Context left'}>

@@ -6,7 +6,7 @@ import { SWARM_LIMIT, byCallsign, groupFlights } from './families';
 export type StripItem =
   | { kind: 'flight'; id: string; view: FlightView; nested: boolean }
   /** A swarm folded to a count. Opens and shuts. */
-  | { kind: 'swarm'; id: string; number: number; count: number; flying: number; open: boolean };
+  | { kind: 'swarm'; id: string; number: number; count: number; flying: number; held: boolean; open: boolean };
 
 /**
  * Urgent flights first, then families. Calm subagents sit under their parent
@@ -24,7 +24,8 @@ export function stripItems(flights: readonly FlightView[], opened: ReadonlySet<n
     const open = opened.has(number);
     if (many) {
       const flying = subagents.filter((v) => v.status !== 'parked').length;
-      items.push({ kind: 'swarm', id: `swarm:${number}`, number, count: subagents.length, flying, open });
+      const held = subagents.some((v) => v.status === 'airborne' && v.groundStopped);
+      items.push({ kind: 'swarm', id: `swarm:${number}`, number, count: subagents.length, flying, held, open });
     }
     if (!many || open) {
       for (const view of [...subagents].sort(byCallsign)) items.push({ kind: 'flight', id: view.key, view, nested: true });

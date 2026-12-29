@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ALTERNATES, assignSites, geography, sitePoint, SITES, type SiteMap } from '../src/core/chart';
+import { ALTERNATES, assignSites, fieldFor, geography, sitePoint, SITES, type SiteMap } from '../src/core/chart';
+import { PLAIN } from '../src/core/names';
+import type { Canvas2D } from '../src/ui/map/api';
+import { layoutAirportLabels } from '../src/ui/map/fields';
+import { spotOffset, swing } from '../src/ui/map/blocks';
+import { FOOT, homeCamera, MARGIN, symbolScale } from '../src/ui/map/view';
+import { ROSE } from '../src/core/chart/features';
 import type { Airport } from '../src/core/world';
 
 const airport = (id: string, kind: Airport['kind'], firstSeen: number): Airport => ({ id, kind, name: id, code: 'AAA', firstSeen, areas: [] });
@@ -37,5 +43,55 @@ describe('chart', () => {
     const places = Object.values(map).map((i) => sitePoint(i));
     expect(new Set(places.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)).size).toBe(places.length);
     expect(assignSites(map, many)).toBe(false);
+  });
+
+  it('keeps every site, code and name inside the frame and off the compass rose at any window size', () => {
+    // Stands in for a canvas: about as wide as the real lettering.
+    const ruler = { font: '', measureText: (s: string) => ({ width: s.length * 7 }) } as unknown as Canvas2D;
+    const RAIL = 296;
+    const bad: string[] = [];
+    for (const [w, h] of [[960, 600], [1024, 700], [1280, 800], [1440, 900], [1920, 1080], [2560, 1080], [3440, 1440], [960, 1200]] as const) {
+      for (const rail of [0, RAIL]) {
+        // Less the title bar, with and without the timeline.
+        for (const height of [h - 40, h - 40 - 56]) {
+          const width = w - rail;
+          const cam = homeCamera(width, height);
+          for (const s of [...SITES, ...ALTERNATES]) {
+            const x = width / 2 + (s.x - cam.x) * cam.zoom;
+            const y = height / 2 + (s.y - cam.y) * cam.zoom;
+            const r = ('group' in s && s.group === 'web' ? 15 : 10) * symbolScale(cam.zoom) + 1;
+            const at = `${s.x},${s.y} in ${w}x${height} rail ${rail}`;
+            if (x - r < MARGIN || x + r > width - MARGIN || y - r < MARGIN || y + r > height - FOOT) bad.push(`${at}: neatline`);
+            if (Math.hypot(s.x - ROSE.x, s.y - ROSE.y) * cam.zoom < ROSE.r * cam.zoom + 18 + r) bad.push(`${at}: rose`);
+            const i = SITES.findIndex((o) => o === s);
+            const group = SITES[i]?.group;
+            if (!group) continue;
+            const one = { ...airport('project:q', group === 'isle' ? 'mcp' : group === 'web' || group === 'disk' ? group : 'project', 1), name: 'harbour-lights-api' };
+            for (const l of layoutAirportLabels(ruler, cam.zoom, [one], () => fieldFor('project:q', i), PLAIN)) {
+              if (!l.nameBox) bad.push(`${at}: no name`);
+              for (const b of [l.codeBox, l.nameBox ?? l.codeBox]) {
+                const bx = width / 2 - cam.x * cam.zoom + b.x;
+                const by = height / 2 - cam.y * cam.zoom + b.y;
+                if (bx < MARGIN || by < MARGIN || bx + b.w > width - MARGIN || by + b.h > height - FOOT) bad.push(`${at}: name`);
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('takes a data block round its aircraft, never across it', () => {
+    const [w, h, r] = [62, 42, 14];
+    for (let from = 0; from < 24; from++) for (let to = 0; to < 24; to++) {
+      const a = spotOffset(from, r, w, h);
+      const b = spotOffset(to, r, w, h);
+      for (let f = 0; f <= 1; f += 0.05) {
+        const p = swing(a, b, f, r * 0.8, w, h);
+        const inside = p.x < r * 0.45 && p.x + w > -r * 0.45 && p.y < r * 0.45 && p.y + h > -r * 0.45;
+        expect(inside, `${from} to ${to} at ${f.toFixed(2)}`).toBe(false);
+      }
+    }
   });
 });

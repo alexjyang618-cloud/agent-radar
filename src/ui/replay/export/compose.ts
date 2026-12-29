@@ -18,7 +18,7 @@ import { groundStopStretches, trafficProfile, type TrafficProfile } from '../../
 import type { AxisRange } from '../../../core/timeline/window';
 import { PLAIN, redactedNaming, type Naming } from '../../../core/names';
 import { clockTimeSeconds } from '../../../core/words';
-import type { History } from '../../../core/world';
+import { groundStopAt, type History } from '../../../core/world';
 import type { Camera, Canvas2D, ChartRenderer } from '../../map/api';
 import { BUCKET_PX, paintTrack } from '../paint';
 import type { Palette } from '../palette';
@@ -202,31 +202,61 @@ function createTape(spec: ClipSpec, p: Palette): Tape {
 
 const SAMPLES = CLIP_SECONDS * 20;
 
+/** Height of the band the chart draws across its top during a ground stop. */
+const BAND = 32;
+
 /** Plan the whole move up front, so it can ease into things before they happen. */
 function planCamera(renderer: ChartRenderer, spec: ClipSpec): (at: number) => Camera {
-  const home = renderer.home(LAYOUT_W, CHART_H);
-  const followed = spec.follow ? followPath(renderer, spec, spec.follow) : null;
-  const path = followed ?? [wideFrame(renderer, spec)];
+  // A slow push in: enough to feel alive, slow enough not to be noticed.
+  const push = (at: number) => 0.92 + 0.08 * ease(at);
+  const path = spec.follow ? followPath(renderer, spec, spec.follow) : null;
+  if (path) {
+    const home = renderer.home(LAYOUT_W, CHART_H);
+    return (at) => {
+      const { a, b, u } = between(path, at);
+      const c = mix(a, b, u);
+      return clampCamera({ ...c, zoom: c.zoom * push(at) }, home, LAYOUT_W, CHART_H);
+    };
+  }
 
+  const open = wideFrame(renderer, spec, 0);
+  const stopped = Array.from({ length: SAMPLES + 1 }, (_, i) =>
+    groundStopAt(spec.history, frameTime(spec.range, i, SAMPLES)) ? 1 : 0,
+  );
+  if (!stopped.includes(1)) return (at) => open(push(at));
+  // The band takes the top of the chart, so the framing gives way to it and back.
+  const banded = wideFrame(renderer, spec, BAND);
+  const room = smoothSeries(stopped, (SAMPLES / CLIP_SECONDS) * 0.4);
   return (at) => {
-    const s = Math.min(path.length - 1, Math.max(0, at * (path.length - 1)));
-    const a = path[Math.floor(s)]!;
-    const b = path[Math.min(path.length - 1, Math.floor(s) + 1)]!;
-    const u = s - Math.floor(s);
-    // A slow push in: enough to feel alive, slow enough not to be noticed.
-    const push = 0.92 + 0.08 * ease(at);
-    const c = { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, zoom: (a.zoom + (b.zoom - a.zoom) * u) * push };
-    return clampCamera(c, home, LAYOUT_W, CHART_H);
+    const { a, b, u } = between(room, at);
+    return mix(open(push(at)), banded(push(at)), a + (b - a) * u);
   };
 }
 
-/** One framing that holds all traffic for the whole clip. A camera chasing a crowd only looks nervous. */
-function wideFrame(renderer: ChartRenderer, spec: ClipSpec): CameraLike {
+function between<T>(path: readonly T[], at: number): { a: T; b: T; u: number } {
+  const s = Math.min(path.length - 1, Math.max(0, at * (path.length - 1)));
+  const i = Math.floor(s);
+  return { a: path[i]!, b: path[Math.min(path.length - 1, i + 1)]!, u: s - i };
+}
+
+function mix(a: CameraLike, b: CameraLike, u: number): CameraLike {
+  return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, zoom: a.zoom + (b.zoom - a.zoom) * u };
+}
+
+/**
+ * One framing that holds all traffic for the whole clip, below the top `inset`
+ * pixels. A camera chasing a crowd only looks nervous.
+ */
+function wideFrame(renderer: ChartRenderer, spec: ClipSpec, inset: number): (push: number) => CameraLike {
+  const height = CHART_H - inset;
   const cameras: Camera[] = [];
-  for (let i = 0; i <= 30; i++) {
-    cameras.push(renderer.fit(spec.history, frameTime(spec.range, i, 30), LAYOUT_W, CHART_H));
-  }
-  return unionCamera(cameras, LAYOUT_W, CHART_H);
+  for (let i = 0; i <= 30; i++) cameras.push(renderer.fit(spec.history, frameTime(spec.range, i, 30), LAYOUT_W, height));
+  const all = unionCamera(cameras, LAYOUT_W, height);
+  const home = renderer.home(LAYOUT_W, height);
+  return (push) => {
+    const c = clampCamera({ ...all, zoom: all.zoom * push }, home, LAYOUT_W, height);
+    return { ...c, y: c.y - inset / 2 / c.zoom };
+  };
 }
 
 function followPath(renderer: ChartRenderer, spec: ClipSpec, key: string): CameraLike[] | null {

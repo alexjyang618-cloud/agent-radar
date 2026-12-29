@@ -3,7 +3,7 @@
 .timeline {
   position: relative;
   display: grid;
-  grid-template-columns: 48px 152px 104px minmax(0, 1fr) 56px 136px 112px;
+  grid-template-columns: 48px 152px 112px minmax(0, 1fr) 56px 136px 112px;
   height: var(--timeline-h);
   border-top: 1px solid var(--rule-1);
   background: var(--ink-0);
@@ -113,6 +113,7 @@
 }
 
 .tl-lane {
+  white-space: nowrap;
   display: flex;
   align-items: center;
   justify-content: space-between;

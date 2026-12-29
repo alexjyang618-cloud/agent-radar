@@ -59,8 +59,8 @@ const HALVES: Record<Shape, Half> = {
 
 export const shapeFor = (a: Airframe): Shape => (a === 'unknown' ? 'narrow' : a);
 
-/** Length on screen in CSS px at the whole-chart zoom. */
-export const LENGTH: Record<Shape, number> = { heavy: 34, wide: 30, narrow: 24, light: 20 };
+/** Length on screen in CSS px, before `craftScale`. */
+export const LENGTH: Record<Shape, number> = { heavy: 36, wide: 30, narrow: 24.5, light: 20 };
 
 /** Add an aircraft to the current path. */
 export function traceAircraft(ctx: Canvas2D, shape: Shape, x: number, y: number, heading: number, bank: number, length: number): void {

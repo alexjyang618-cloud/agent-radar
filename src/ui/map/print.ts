@@ -2,7 +2,7 @@
 
 import { GRID, ROSE, WATER_NAMES, geography, type WaterName } from '../../core/chart';
 import type { Canvas2D } from './api';
-import { textWidth, type Occupied } from './labels';
+import { textWidth, type Box, type Occupied } from './labels';
 import { italic, sans, type Palette } from './palette';
 import type { View } from './view';
 
@@ -250,14 +250,22 @@ function drawRose(ctx: Canvas2D, v: View, c: Palette): void {
 
 // ---------------------------------------------------------------- lettering --
 
-function drawWaterName(ctx: Canvas2D, v: View, n: WaterName, taken: Occupied): void {
+interface LaidName {
+  marks: Array<{ ch: string; x: number; y: number; a: number }>;
+  boxes: Box[];
+}
+
+const laid = new Map<string, LaidName>();
+
+/** Where each letter of a water name goes, in CSS px from the chart origin. */
+function layoutWaterName(ctx: Canvas2D, zoom: number, n: WaterName): LaidName {
+  const key = `${n.text}|${zoom}`;
+  const known = laid.get(key);
+  if (known) return known;
   const font = italic(n.size);
   const letters = [...n.text];
   const advance = letters.map((ch) => textWidth(ctx, font, ch) + n.spread);
   const total = advance.reduce((a, b) => a + b, 0) - n.spread;
-  const x = v.ox + n.x * v.zoom;
-  const y = v.oy + n.y * v.zoom;
-  if (x + total < 0 || x - total > v.width || y + total < 0 || y - total > v.height) return;
   const tilt = (n.tilt * Math.PI) / 180;
   const bend = (n.bend * Math.PI) / 180;
 
@@ -274,23 +282,56 @@ function drawWaterName(ctx: Canvas2D, v: View, n: WaterName, taken: Occupied): v
     angle += (bend * w) / total / 2;
     return mark;
   });
-  const ox = x - px / 2;
-  const oy = y - py / 2;
-  const boxes = marks.map((m, i) => {
-    const cx = ox + m.x + (Math.cos(m.a) * advance[i]!) / 2;
-    const cy = oy + m.y + (Math.sin(m.a) * advance[i]!) / 2;
-    const h = n.size * 0.62;
-    return { x: cx - h, y: cy - h, w: h * 2, h: h * 2 };
-  });
-  if (!boxes.every((b) => taken.free(b, 2))) return;
-  for (const b of boxes) taken.add(b);
+  const ox = n.x * zoom - px / 2;
+  const oy = n.y * zoom - py / 2;
+  for (const m of marks) {
+    m.x += ox;
+    m.y += oy;
+  }
+  const h = n.size * 0.62;
+  const boxes = marks.map((m, i) => ({
+    x: m.x + (Math.cos(m.a) * advance[i]!) / 2 - h,
+    y: m.y + (Math.sin(m.a) * advance[i]!) / 2 - h,
+    w: h * 2,
+    h: h * 2,
+  }));
+  if (laid.size > 200) laid.clear();
+  const out = { marks, boxes };
+  laid.set(key, out);
+  return out;
+}
 
-  ctx.font = font;
+/** The ground water names take up at a zoom, for data blocks to keep off. Relative to the chart origin. */
+export function waterNameBoxes(ctx: Canvas2D, zoom: number): Box[] {
+  const out: Box[] = [];
+  for (const n of WATER_NAMES) {
+    if (zoom < n.from) continue;
+    const { boxes } = layoutWaterName(ctx, zoom, n);
+    // Two letters at a time is close enough and half the work.
+    for (let i = 0; i < boxes.length; i += 2) {
+      const a = boxes[i]!;
+      const b = boxes[Math.min(i + 1, boxes.length - 1)]!;
+      const x = Math.min(a.x, b.x);
+      const y = Math.min(a.y, b.y);
+      out.push({ x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y });
+    }
+  }
+  return out;
+}
+
+function drawWaterName(ctx: Canvas2D, v: View, n: WaterName, taken: Occupied): void {
+  const { marks, boxes } = layoutWaterName(ctx, v.zoom, n);
+  const here = boxes.map((b) => ({ ...b, x: b.x + v.ox, y: b.y + v.oy }));
+  if (!here.some((b) => b.x < v.width && b.x + b.w > 0 && b.y < v.height && b.y + b.h > 0)) return;
+  if (!here.every((b) => taken.free(b, 2))) return;
+  for (const b of here) taken.add(b);
+
+  ctx.font = italic(n.size);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   for (const m of marks) {
     ctx.save();
-    ctx.translate(ox + m.x, oy + m.y);
+    ctx.translate(v.ox + m.x, v.oy + m.y);
     ctx.rotate(m.a);
     ctx.fillText(m.ch, 0, 0);
     ctx.restore();

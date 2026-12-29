@@ -55,6 +55,28 @@ export function toolPhrase(tool: string): string {
   return TOOL_VERB[tool] ?? `Using ${tool}`;
 }
 
+const TOOL_NOUN: Record<string, string> = {
+  Read: 'A file to read',
+  Edit: 'An edit to a file',
+  MultiEdit: 'An edit to a file',
+  Write: 'A file to write',
+  NotebookEdit: 'An edit to a notebook',
+  Grep: 'A search',
+  Glob: 'A search',
+  Bash: 'A command',
+  PowerShell: 'A command',
+  WebFetch: 'A web page to read',
+  WebSearch: 'A web search',
+  Agent: 'A subagent',
+  Task: 'A subagent',
+  Skill: 'A skill',
+};
+
+/** What a tool call is, as a thing, for one that has not started. */
+export function toolNoun(tool: string): string {
+  return TOOL_NOUN[tool] ?? `A call to ${tool}`;
+}
+
 /** A plain sentence saying what the flight is doing. No full stop. */
 export function statusSentence(v: FlightView): string {
   switch (v.status) {
@@ -141,6 +163,12 @@ export function elapsed(ms: number): string {
   return `${Math.floor(minutes / 60)}h ${pad(minutes % 60)}m`;
 }
 
+/** A context window size: "200k", "1M". */
+export function windowSize(tokens: number): string {
+  const short = (n: number) => String(Math.round(n * 10) / 10);
+  return tokens >= 1_000_000 ? `${short(tokens / 1_000_000)}M` : `${short(tokens / 1000)}k`;
+}
+
 /** Fuel as a percentage, with `~` when the window size is assumed. */
 export function fuelText(fuel: FlightView['fuel']): string {
   if (!fuel) return '--';
@@ -148,12 +176,12 @@ export function fuelText(fuel: FlightView['fuel']): string {
   return `${fuel.windowGuess ? '~' : ''}${pct}%`;
 }
 
-/** Time in a state for the board and the strips, to the minute: "<1m", "4m", "1h04m". */
+/** Time in a state for the board and the strips, to the minute, in the same form as `elapsed`: "<1m", "4m", "1h 04m". */
 export function elapsedShort(ms: number): string {
   const minutes = Math.floor(Math.max(0, ms) / 60_000);
   if (minutes < 1) return '<1m';
   if (minutes < 60) return `${minutes}m`;
-  return `${Math.floor(minutes / 60)}h${pad(minutes % 60)}m`;
+  return `${Math.floor(minutes / 60)}h ${pad(minutes % 60)}m`;
 }
 
 const HOLD_REMARK: Record<HoldReason, string> = {
@@ -183,7 +211,6 @@ export function remarkWord(v: FlightView): string {
     case 'lost':
       return 'LIKELY STOPPED';
     case 'airborne':
-      if (v.groundStopped) return 'GROUND STOP';
       if (v.refuelling) return 'REFUEL';
       if (v.turbulence) return 'TURB';
       return '';
@@ -192,10 +219,12 @@ export function remarkWord(v: FlightView): string {
   }
 }
 
-/** A sentence for a flight that is up but not flying normally, or null. No full stop. */
+/**
+ * A sentence for a flight that is up but not flying normally, or null. No full
+ * stop. A ground stop is not here: it is said once for everyone.
+ */
 export function troubleSentence(v: FlightView): string | null {
   if (v.status !== 'airborne' && v.status !== 'holding') return null;
-  if (v.groundStopped) return 'Held by the rate limit';
   if (v.refuelling) return 'Refuelling: context was compacted';
   if (v.turbulence) return 'Turbulence: several tool calls failed';
   return null;

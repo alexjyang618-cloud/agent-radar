@@ -9,6 +9,16 @@
   width: var(--rail-w);
   border-right: 1px solid var(--rule-1);
   background: var(--ink-1);
+  transition:
+    transform var(--dur-2) var(--ease),
+    visibility 0s;
+}
+
+/* Hidden only once it has slid clear. */
+.rail[data-open='false'] {
+  transform: translateX(-100%);
+  visibility: hidden;
+  transition-delay: 0s, var(--dur-2);
 }
 
 .rail-header {
@@ -17,7 +27,7 @@
   align-items: center;
   justify-content: space-between;
   height: 40px;
-  padding-left: var(--s-3);
+  padding: 0 var(--s-1) 0 var(--s-3);
   border-bottom: 1px solid var(--rule-1);
 }
 
@@ -28,22 +38,32 @@
   font-weight: 700;
 }
 
-.rail-close {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  color: var(--ivory-2);
-}
-
-.rail-close:hover {
-  color: var(--ivory-0);
-}
-
 .rail-note {
   margin: 0;
   padding: var(--s-3);
   color: var(--ivory-1);
+}
+
+/* Said once, for every flight it holds. */
+.rail-stop {
+  flex: none;
+  padding: var(--s-2) var(--s-3) 7px;
+  border-bottom: 1px solid var(--rule-2);
+  font-size: var(--t-12);
+  line-height: var(--lh-12);
+  color: var(--ivory-1);
+}
+
+.rail-stop h3,
+.rail-stop p {
+  margin: 0;
+}
+
+.rail-stop h3 {
+  font-size: var(--t-14);
+  line-height: var(--lh-14);
+  font-weight: 700;
+  color: var(--ivory-0);
 }
 
 .rail-list {
@@ -165,11 +185,18 @@
   outline-offset: -5px;
 }
 
-/* Waiting on you: the callsign field is filled, so it is found without reading. */
-.strip[data-tone='amber'],
-.strip[data-tone='amber'] .strip-state,
-.strip[data-tone='amber'] .strip-age {
+/* Waiting on you: the callsign field is filled, so it is found without reading.
+   A likely wait is the same field in outline. */
+.strip[data-tone^='amber'],
+.strip[data-tone^='amber'] .strip-state,
+.strip[data-tone^='amber'] .strip-age,
+.strip[data-tone='amber-guess'] .strip-callsign {
   color: var(--amber);
+}
+
+.strip[data-tone='amber-guess'] .strip-id {
+  outline: 1px dashed var(--amber);
+  outline-offset: -5px;
 }
 
 .strip[data-tone='amber'] .strip-id {
@@ -255,7 +282,7 @@
 
 .rail-tab {
   position: absolute;
-  z-index: 2;
+  z-index: 1;
   top: 0;
   left: 0;
   display: flex;

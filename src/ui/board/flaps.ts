@@ -120,8 +120,18 @@ export function printable(text: string): string {
     .replace(/[^ A-Z0-9\-.:/+~%<&]/g, ' ');
 }
 
-/** Exactly `width` characters, cut hard like a real board. */
+/**
+ * Shorten a name to `width`. It is cut where one of its own parts ends if that
+ * loses only a few characters, so half a word is a last resort.
+ */
+export function shorten(name: string, width: number): string {
+  if (name.length <= width) return name;
+  for (let i = width; i > 0 && i >= width - 6; i--) if (/[-._/ ]/.test(name[i]!)) return name.slice(0, i);
+  return name.slice(0, width);
+}
+
+/** Exactly `width` characters. */
 export function fit(text: string, width: number, align: 'left' | 'right'): string {
-  const t = printable(text).slice(0, width);
+  const t = printable(shorten(text, width)).slice(0, width);
   return align === 'left' ? t.padEnd(width) : t.padStart(width);
 }

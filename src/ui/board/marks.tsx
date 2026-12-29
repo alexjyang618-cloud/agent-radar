@@ -1,11 +1,11 @@
 /** Small symbols drawn for the board, the strips and the panel. Stroke 1, square ends. */
 
-/** A racetrack holding pattern. */
-export function HoldMark() {
+/** A racetrack holding pattern. Dashed when the hold is a guess. */
+export function HoldMark({ guess = false }: { guess?: boolean }) {
   return (
     <svg className="mark" width="20" height="12" viewBox="0 0 20 12" aria-hidden="true">
-      <path d="M6 1.5h8a4.5 4.5 0 0 1 0 9H6a4.5 4.5 0 0 1 0-9Z" fill="none" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M8 -1.5 12 1.5 8 4.5Z" fill="currentColor" transform="translate(0 0)" />
+      <path d="M6 1.5h8a4.5 4.5 0 0 1 0 9H6a4.5 4.5 0 0 1 0-9Z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray={guess ? '3 2' : undefined} />
+      <path d="M8 -1.5 12 1.5 8 4.5Z" fill="currentColor" />
     </svg>
   );
 }

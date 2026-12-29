@@ -12,9 +12,7 @@ interface Situation {
 export interface Quiet {
   /** For the board's Flight column, ten characters at most. */
   flaps: string;
-  /** What to add beside the flaps. */
-  note: string;
-  /** The whole thing as one line, where there are no flaps. */
+  /** The reason. The rail, the board and the chart all say exactly this. */
   sentence: string;
 }
 
@@ -26,14 +24,10 @@ export function sourceTrouble(s: Situation): string | null {
 
 /** Why there are no flights. Only meaningful when there are none. */
 export function quietReason(s: Situation, t: number): Quiet {
-  if (!s.connected || s.status?.loading) {
-    return { flaps: 'CONNECTING', note: 'Reading session files.', sentence: 'Connecting. Reading session files.' };
-  }
+  if (!s.connected || s.status?.loading) return { flaps: 'CONNECTING', sentence: 'Reading session files.' };
   const trouble = sourceTrouble(s);
-  if (trouble) return { flaps: 'NO SIGNAL', note: trouble, sentence: trouble };
-  if (!s.isLive()) {
-    return { flaps: 'NO FLIGHTS', note: `Nothing was running at ${clockTime(t)}.`, sentence: `No flights at ${clockTime(t)}.` };
-  }
-  const note = 'Agents appear here when Claude Code is running.';
-  return { flaps: 'NO FLIGHTS', note, sentence: `No flights. ${note}` };
+  if (trouble) return { flaps: 'NO SIGNAL', sentence: trouble };
+  if (!s.isLive()) return { flaps: 'NO FLIGHTS', sentence: `No flights at ${clockTime(t)}.` };
+  const unused = s.status?.sources.find((x) => x.state === 'empty' && x.message);
+  return { flaps: 'NO FLIGHTS', sentence: unused?.message ?? 'No flights. Agents appear here when Claude Code is running.' };
 }

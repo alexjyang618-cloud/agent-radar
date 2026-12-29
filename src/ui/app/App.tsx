@@ -39,7 +39,7 @@ export function App() {
           <>
             <MapView />
             <FlightRail />
-            {s.selected && <DetailPanel flightKey={s.selected} />}
+            <DetailPanel flightKey={s.selected} />
           </>
         ) : (
           <BoardView />

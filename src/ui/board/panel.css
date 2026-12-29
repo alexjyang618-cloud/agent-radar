@@ -9,11 +9,16 @@
   width: var(--panel-w);
   border-left: 1px solid var(--rule-1);
   background: var(--ink-1);
-  animation: panel-in var(--dur-2) var(--ease);
+  transition:
+    transform var(--dur-2) var(--ease),
+    visibility 0s;
 }
 
-@keyframes panel-in {
-  from { transform: translateX(100%); }
+/* Hidden only once it has slid clear. */
+.panel[data-open='false'] {
+  transform: translateX(100%);
+  visibility: hidden;
+  transition-delay: 0s, var(--dur-2);
 }
 
 .panel p,
@@ -27,33 +32,27 @@
 
 .panel-header {
   flex: none;
-  padding: var(--s-3) var(--s-4) var(--s-4);
+  position: relative;
+  padding: var(--s-1) var(--s-4) var(--s-4);
   border-bottom: 1px solid var(--rule-1);
+}
+
+/* The cross sits where the rail's does, four pixels in from the corner. */
+.panel-title .close {
+  margin-right: calc(var(--s-1) - var(--s-4));
 }
 
 .panel-title {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  height: 32px;
 }
 
 .panel-title h2 {
   font-size: var(--t-28);
   line-height: var(--lh-28);
   font-weight: 700;
-}
-
-.panel-close {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  margin-right: -14px;
-  color: var(--ivory-2);
-}
-
-.panel-close:hover {
-  color: var(--ivory-0);
 }
 
 .panel-status {
@@ -90,14 +89,7 @@
 
 .panel-follow {
   width: 100%;
-  height: 32px;
   margin-top: var(--s-3);
-  border: 1px solid var(--rule-2);
-  transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
-}
-
-.panel-follow:hover {
-  background: var(--ink-2);
 }
 
 .panel-follow[aria-pressed='true'] {
@@ -146,16 +138,6 @@
 .fact-line {
   display: block;
   color: var(--ivory-1);
-}
-
-.panel-link {
-  text-decoration: underline;
-  text-decoration-color: var(--rule-2);
-  text-underline-offset: 4px;
-}
-
-.panel-link:hover {
-  text-decoration-color: var(--ivory-0);
 }
 
 /* ----------------------------------------------------------------- fuel -- */

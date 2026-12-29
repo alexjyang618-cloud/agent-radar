@@ -3,7 +3,7 @@
  * read this, so they group and order flights the same way.
  */
 
-import type { FlightView } from '../../core/world';
+import type { FlightView, WorldView } from '../../core/world';
 
 /** More calm subagents than this and they are shown as one line. */
 export const SWARM_LIMIT = 3;
@@ -33,6 +33,14 @@ export function isUrgent(v: FlightView): boolean {
  */
 function rank(v: FlightView): number {
   return v.status === 'lost' ? 0 : v.status === 'airborne' ? 1 : 2;
+}
+
+/**
+ * Since when to count the state on show. A flight held by a ground stop has
+ * been held only since the stop began, however long it has been up.
+ */
+export function shownSince(v: FlightView, stop: WorldView['groundStop']): number {
+  return v.status === 'airborne' && v.groundStopped && stop ? Math.max(v.statusSince, stop.since) : v.statusSince;
 }
 
 /** Callsigns in launch order: A..Z come before AA. */

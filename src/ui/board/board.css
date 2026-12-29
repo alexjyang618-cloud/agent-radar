@@ -1,0 +1,128 @@
+/* The departures board. Characters are drawn on canvas; this places the rest around them. */
+
+.board {
+  position: absolute;
+  inset: 0;
+  background: var(--ink-0);
+  overflow: hidden;
+}
+
+.board-flaps {
+  position: absolute;
+  inset: 0;
+}
+
+.board-header {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: var(--s-6);
+  white-space: nowrap;
+}
+
+.board-header h1 {
+  margin: 0;
+  font-weight: 700;
+}
+
+.board-header[data-title='20'] h1 { font-size: var(--t-20); line-height: var(--lh-20); }
+.board-header[data-title='28'] h1 { font-size: var(--t-28); line-height: var(--lh-28); }
+.board-header[data-title='40'] h1 { font-size: var(--t-40); line-height: var(--lh-40); }
+
+[data-label='12'] { font-size: var(--t-12); line-height: var(--lh-12); }
+[data-label='14'] { font-size: var(--t-14); line-height: var(--lh-14); }
+[data-label='16'] { font-size: var(--t-16); line-height: var(--lh-16); }
+[data-label='20'] { font-size: var(--t-20); line-height: var(--lh-20); }
+
+.board-header p {
+  display: flex;
+  gap: var(--s-3);
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ivory-1);
+}
+
+.board-callsign {
+  color: var(--ivory-0);
+}
+
+/* A ground stop reverses the header: ivory plate, ink type. No new colour. */
+.board-header[data-stop='true'] {
+  padding: 0 var(--s-4);
+  background: var(--ivory-0);
+}
+
+.board-header[data-stop='true'] :is(h1, p, .board-demo, .board-button) {
+  color: var(--ink-0);
+}
+
+.board-controls {
+  display: flex;
+  align-self: stretch;
+  gap: var(--s-6);
+  margin-left: auto;
+}
+
+.board-demo {
+  align-self: center;
+  color: var(--ivory-1);
+}
+
+.board-button {
+  color: var(--ivory-1);
+  text-decoration: underline;
+  text-decoration-color: var(--rule-2);
+  text-underline-offset: 4px;
+}
+
+.board-button:hover {
+  color: var(--ivory-0);
+  text-decoration-color: currentColor;
+}
+
+.board-header[data-stop='true'] .board-button {
+  text-decoration-color: currentColor;
+}
+
+.board-labels {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 24px;
+  color: var(--ivory-2);
+}
+
+.board-labels span {
+  position: absolute;
+  bottom: 0;
+  white-space: nowrap;
+}
+
+.board-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.board-lines li {
+  position: absolute;
+  left: 0;
+}
+
+.board-line {
+  position: absolute;
+  height: 100%;
+}
+
+/* The mark frames the row in the gap around the tiles, so no character moves. */
+.board-line:hover {
+  outline: 1px solid var(--rule-2);
+  outline-offset: 1px;
+}
+
+.board-line[aria-pressed='true'],
+.board-line:focus-visible {
+  outline: 1px solid var(--ivory-0);
+  outline-offset: 1px;
+}

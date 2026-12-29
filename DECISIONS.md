@@ -59,3 +59,16 @@ so closing Agent Radar cannot slow or break an agent.
 
 B612 and B612 Mono (SIL Open Font License) are copied into
 `src/ui/design/fonts` so the app never fetches them.
+
+## The board is canvas, and it pages
+
+Each split-flap cell needs four moving halves, so a full board in elements
+would be thousands of nodes. It is drawn on one canvas from an atlas of
+characters, repaints only the cells that are turning, and stops when they
+land. Invisible buttons over the rows keep it clickable, focusable and
+readable by a screen reader. Type size depends on the window alone. Rows that
+do not fit go on further pages, which turn every 20 seconds and wait while the
+pointer is moving over the board; holding and failed flights are on every page. More
+than three calm subagents become one line. Live destinations stay up for at
+least five seconds so a busy agent does not make the board chatter; status and
+remarks never wait, and replay is exact.

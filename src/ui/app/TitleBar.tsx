@@ -1,3 +1,4 @@
+import { dayName, dayStart } from '../../core/timeline/ruler';
 import { clockTimeSeconds } from '../../core/words';
 import { chrome } from './bridge';
 import { useStore, useTick, useWorld, type View } from './store';
@@ -14,7 +15,8 @@ const VIEWS: Array<{ id: View; label: string; key: string }> = [
 export function TitleBar() {
   const s = useStore();
   const world = useWorld(1);
-  useTick(1);
+  // Fast replay skips seconds, so its clock is refreshed more often.
+  useTick(s.replay?.playing ? 10 : 1);
   const { holding, diverted, lost, airborne } = world.counts;
 
   return (
@@ -53,6 +55,11 @@ export function TitleBar() {
       </div>
 
       <time className="titlebar-clock mono" data-replay={!s.isLive()}>
+        {!s.isLive() && (
+          <span className="titlebar-replay">
+            REPLAY{dayStart(s.now()) === dayStart(Date.now()) ? '' : ` ${dayName(s.now())}`}
+          </span>
+        )}
         {clockTimeSeconds(s.now())}
       </time>
     </header>

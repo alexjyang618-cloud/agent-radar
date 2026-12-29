@@ -1,0 +1,410 @@
+/*
+ * B612 Mono sets its colon hard against the digit before it, so a time reads
+ * "14: 02: 37". This takes the colon alone from B612. It always falls in the
+ * same place in a time, so digits still line up.
+ */
+@font-face {
+  font-family: 'B612 Colon';
+  font-weight: 400;
+  font-display: block;
+  src: url('../design/fonts/b612-latin-400-normal.woff2') format('woff2');
+  unicode-range: U+3A;
+}
+@font-face {
+  font-family: 'B612 Colon';
+  font-weight: 700;
+  font-display: block;
+  src: url('../design/fonts/b612-latin-700-normal.woff2') format('woff2');
+  unicode-range: U+3A;
+}
+
+.timeline .mono,
+.titlebar-clock.mono {
+  font-family: 'B612 Colon', var(--mono);
+}
+
+/* The timeline: a 56px instrument. Two 24px rows inside 4px of margin. */
+
+.timeline {
+  position: relative;
+  display: grid;
+  grid-template-columns: 48px 152px 104px minmax(0, 1fr) 56px 136px 104px;
+  height: var(--timeline-h);
+  border-top: 1px solid var(--rule-1);
+  background: var(--ink-0);
+  font-size: var(--t-12);
+  line-height: var(--lh-12);
+}
+
+.timeline button {
+  color: var(--ivory-2);
+  transition: color var(--dur-1) var(--ease);
+}
+
+.timeline button:hover:enabled {
+  color: var(--ivory-0);
+}
+
+.timeline button[aria-pressed='true'] {
+  color: var(--ivory-0);
+}
+
+.timeline button:focus-visible {
+  outline-offset: -2px;
+}
+
+.timeline svg {
+  display: block;
+}
+
+.tl-play {
+  display: grid;
+  place-content: center;
+}
+
+.timeline .tl-play {
+  color: var(--ivory-0);
+}
+
+/* The clock turns to print, ivory with ink on it, whenever it is not now. */
+.tl-clock {
+  display: grid;
+  grid-template-rows: 24px 24px;
+  align-content: center;
+  padding: 0 var(--s-3);
+  border-left: 1px solid var(--rule-1);
+  border-right: 1px solid var(--rule-1);
+}
+
+.tl-time {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--t-14);
+  line-height: var(--lh-14);
+}
+
+.tl-state {
+  font-size: var(--t-12);
+  color: var(--ivory-1);
+}
+
+.tl-rates,
+.tl-spans {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tl-rates button,
+.tl-spans button {
+  height: 24px;
+}
+
+.timeline[data-replay='true'] .tl-clock {
+  background: var(--ivory-0);
+  color: var(--ink-0);
+}
+
+.timeline[data-replay='true'] .tl-state {
+  color: var(--ink-0);
+  font-weight: 700;
+}
+
+.timeline[data-replay='true'] .tl-rates button {
+  color: var(--ink-0);
+}
+
+.timeline[data-replay='true'] .tl-rates button[aria-pressed='true'] {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.tl-gutter {
+  position: relative;
+  font-size: var(--t-11);
+  line-height: var(--lh-11);
+}
+
+.tl-lane {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 20px;
+  padding: 0 var(--s-1);
+}
+
+.tl-peak {
+  position: absolute;
+  right: var(--s-2);
+  bottom: 18px;
+  color: var(--ivory-2);
+}
+
+.tl-lane button {
+  display: grid;
+  place-content: center;
+  width: 20px;
+  height: 20px;
+}
+
+.timeline button:disabled {
+  color: var(--ivory-2);
+}
+
+.timeline .tl-lane button:disabled {
+  color: var(--rule-2);
+}
+
+.tl-track {
+  position: relative;
+  min-width: 0;
+  touch-action: none;
+}
+
+.tl-track canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.tl-track:focus-visible {
+  outline-offset: -1px;
+}
+
+.tl-message {
+  position: absolute;
+  left: 0;
+  top: 12px;
+  padding-right: var(--s-2);
+  background: var(--ink-0);
+  color: var(--ivory-1);
+  pointer-events: none;
+}
+
+.tl-now {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: var(--s-1);
+}
+
+.timeline .tl-now:enabled {
+  color: var(--ivory-0);
+}
+
+.tl-range {
+  display: grid;
+  grid-template-rows: 24px 24px;
+  align-content: center;
+  padding: 0 var(--s-3);
+  border-left: 1px solid var(--rule-1);
+  border-right: 1px solid var(--rule-1);
+}
+
+.tl-day {
+  position: relative;
+}
+
+.tl-day-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 24px;
+}
+
+.timeline .tl-day-button {
+  color: var(--ivory-1);
+}
+
+.tl-days {
+  position: absolute;
+  right: calc(-1 * var(--s-3));
+  bottom: 32px;
+  width: 232px;
+  margin: 0;
+  padding: var(--s-2) 0;
+  list-style: none;
+  background: var(--ink-1);
+  border: 1px solid var(--rule-1);
+  z-index: 3;
+}
+
+.tl-days button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  height: 24px;
+  padding: 0 var(--s-3);
+}
+
+.timeline .tl-days button {
+  color: var(--ivory-1);
+}
+
+.tl-days button:hover {
+  background: var(--ink-2);
+}
+
+.timeline .tl-days button[aria-current] {
+  color: var(--ivory-0);
+  font-weight: 700;
+}
+
+.tl-day-count {
+  color: var(--ivory-2);
+  font-size: var(--t-11);
+  font-weight: 400;
+}
+
+.timeline .tl-export {
+  color: var(--ivory-0);
+}
+
+.timeline .tl-export[aria-expanded='true'] {
+  background: var(--ink-1);
+}
+
+/* ------------------------------------------------------- export panel -- */
+
+.xp {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: 640px 304px;
+  background: var(--ink-1);
+  border-top: 1px solid var(--rule-1);
+  border-left: 1px solid var(--rule-1);
+}
+
+.xp-preview {
+  display: block;
+  width: 640px;
+  height: 360px;
+}
+
+.xp-side {
+  display: flex;
+  flex-direction: column;
+  padding: var(--s-4);
+  border-left: 1px solid var(--rule-1);
+}
+
+.xp h2 {
+  margin: 0;
+  font-size: var(--t-16);
+  line-height: var(--lh-16);
+  font-weight: 700;
+}
+
+.xp p {
+  margin: 0;
+}
+
+.xp-when {
+  color: var(--ivory-1);
+}
+
+.xp fieldset {
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  margin: var(--s-3) 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.xp legend {
+  float: left;
+  grid-row: 1;
+  padding: 0;
+  line-height: 20px;
+  color: var(--ivory-2);
+}
+
+.xp-row {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  height: 20px;
+  color: var(--ivory-1);
+}
+
+.xp-row:has(:checked) {
+  color: var(--ivory-0);
+}
+
+.xp-row[data-off='true'] {
+  color: var(--ivory-2);
+  text-decoration: line-through;
+}
+
+.xp-rate {
+  width: 40px;
+}
+
+/* Our own marks: a square box, crossed when on. */
+.xp input {
+  appearance: none;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin: 0 var(--s-2) 0 0;
+  border: 1px solid var(--ivory-2);
+}
+
+.xp input:checked {
+  background: var(--ivory-0);
+  border-color: var(--ivory-0);
+}
+
+.xp input[type='checkbox']:checked {
+  background: none;
+}
+
+.xp input[type='checkbox']:checked::before {
+  content: '';
+  display: block;
+  height: 7px;
+  background: var(--ivory-0);
+  clip-path: polygon(0 1px, 1px 0, 50% 2.5px, 6px 0, 100% 1px, 4.5px 50%, 100% 6px, 6px 100%, 50% 4.5px, 1px 100%, 0 6px, 2.5px 50%);
+}
+
+.xp-foot {
+  margin-top: auto;
+}
+
+.xp-status {
+  min-height: 32px;
+  display: block;
+  color: var(--ivory-1);
+}
+
+.xp-file {
+  display: block;
+  font-size: var(--t-11);
+  overflow-wrap: anywhere;
+}
+
+.xp-actions {
+  display: flex;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}
+
+.xp-actions button {
+  height: 28px;
+  padding: 0 var(--s-3);
+  border: 1px solid var(--rule-1);
+}
+
+.timeline .xp-actions .xp-main:enabled {
+  background: var(--ivory-0);
+  border-color: var(--ivory-0);
+  color: var(--ink-0);
+}

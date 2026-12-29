@@ -2,7 +2,7 @@
 
 import { ALTERNATES, outward } from '../../core/chart';
 import { MOTION, Motion, type Pose } from '../../core/motion';
-import { elapsed, elapsedShort, fuelText, statusWord } from '../../core/words';
+import { elapsed, elapsedShort, fuelText, stateSince, statusWord } from '../../core/words';
 import { airportIdForPlace, flightAt, TUNING, worldAt, type Airport, type FlightView, type History, type WorldView } from '../../core/world';
 import type { Naming } from '../../core/names';
 import type { Camera, Canvas2D, ChartRenderer, Frame, Located } from './api';
@@ -19,6 +19,8 @@ import { clampCamera, craftScale, escortScale, FOOT, homeCamera, MARGIN, SHEET, 
 const TRAIL = { everyMs: 1000, dots: 10 } as const;
 const RING_MS = 4200;
 const LINE = 14;
+/** Seconds. */
+const AHEAD = 0.4;
 
 interface Line {
   text: string;
@@ -87,6 +89,9 @@ function motionFor(h: History, isLive: boolean): Motion {
 /** Length on screen in CSS px. */
 const lengthOf = (v: FlightView, p: Pose, zoom: number): number =>
   LENGTH[shapeFor(v.airframe)] * craftScale(zoom) * p.scale * (v.depth > 0 ? escortScale(zoom) : 1);
+
+/** Whose block stays put when two want the same space. */
+const rankOf = (v: FlightView, full: boolean): number => (v.status === 'holding' ? 3 : full ? 2 : v.status === 'diverted' ? 1 : 0);
 
 class Renderer implements ChartRenderer {
   private c: Palette = readPalette();
@@ -421,11 +426,10 @@ class Renderer implements ChartRenderer {
     const ink1 = dim ? c.ivory2 : c.ivory1;
     switch (v.status) {
       case 'holding': {
-        const mark = v.hold?.certainty === 'inferred' ? '~' : '';
         return [
           { text: v.callsign, font: strong, ink: c.amber },
-          { text: `${mark}${statusWord(v)}`, font: strong, ink: c.amber },
-          { text: elapsed(t - v.statusSince), font: plain, ink: c.amber },
+          { text: statusWord(v), font: strong, ink: c.amber },
+          { text: elapsed(t - stateSince(v)), font: plain, ink: c.amber },
         ];
       }
       case 'diverted':
@@ -436,7 +440,7 @@ class Renderer implements ChartRenderer {
       case 'lost':
         return [
           { text: v.callsign, font: plain, ink: full ? c.ivory1 : c.ivory2 },
-          { text: `~${statusWord(v)} ${elapsedShort(t - v.statusSince)}`, font: plain, ink: c.ivory2 },
+          { text: `${statusWord(v)} ${elapsedShort(t - stateSince(v))}`, font: plain, ink: c.ivory2 },
         ];
       case 'parked':
         if (p?.still && !full && zoom < 1.9) return [];
@@ -538,16 +542,20 @@ class Renderer implements ChartRenderer {
       for (const view of w.flights) {
         const p = this.pastPose(motion, view.key, at);
         if (!p || p.aboard) continue;
+        // A layout is on screen for the half second after it is worked out, so
+        // it is worked out for where everything will be in the middle of that.
+        const px = (p.x + Math.cos(p.heading) * p.speed * AHEAD) * zoom;
+        const py = (p.y + Math.sin(p.heading) * p.speed * AHEAD) * zoom;
         const full = view.key === f.selected || view.key === f.hovered;
         const lines = this.linesFor(view, p, at, airports, naming, full, zoom, false);
         const r = clearance(lengthOf(view, p, zoom), view.key === f.selected);
         if (lines.length === 0) {
-          items.push({ key: view.key, x: p.x * zoom, y: p.y * zoom, r: r * 0.7, w: 0, h: 0, near: false, rank: 0, prefer: 0 });
+          items.push({ key: view.key, x: px, y: py, r: r * 0.7, w: 0, h: 0, near: false, rank: 0, prefer: 0 });
           continue;
         }
         const s = this.sizeOf(lines);
         // Lean away from the direction of flight, so the block is not flown over.
-        items.push({ key: view.key, x: p.x * zoom, y: p.y * zoom, r, w: s.w, h: s.h, near: short(lines, view), rank: view.status === 'holding' ? 3 : full ? 2 : view.status === 'diverted' ? 1 : 0, prefer: this.sideFor(history, motion, view, at) });
+        items.push({ key: view.key, x: px, y: py, r, w: s.w, h: s.h, near: short(lines, view), rank: rankOf(view, full), prefer: this.sideFor(history, motion, view, at) });
       }
       const sites = sitesFor(history);
       const reach = 9 * k;
@@ -568,15 +576,23 @@ class Renderer implements ChartRenderer {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
     const byKey = new Map(this.hits.map((h) => [h.key, h]));
-    for (const x of craft) {
-      if (x.lines.length === 0) continue;
+    const put: Box[] = [];
+    const names: Box[] = [];
+    for (const l of this.airportLabels(this.worldFor(history, f.t).airports, v.zoom, history, naming)) {
+      for (const b of [l.codeBox, l.nameBox]) if (b) names.push({ ...b, x: v.ox + b.x, y: v.oy + b.y });
+    }
+    const inOrder = craft
+      .filter((x) => x.lines.length > 0)
+      .map((x) => ({ x, rank: rankOf(x.v, x.v.key === f.selected || x.v.key === f.hovered) }))
+      .sort((a, b) => b.rank - a.rank || (a.x.v.key < b.x.v.key ? -1 : 1));
+    for (const { x, rank } of inOrder) {
       const { w, h } = this.sizeOf(x.lines);
       const r = clearance(x.size, x.v.key === f.selected);
       // Left out where it would print over another. It fades, and stays put while it does.
       let toSpot = to.get(x.v.key) ?? x.v.flightNumber % 2;
       let fromSpot = from.get(x.v.key) ?? toSpot;
       if (crowded(toSpot) && crowded(fromSpot)) continue;
-      const shown = x.alpha * (crowded(toSpot) ? 1 - mix : crowded(fromSpot) ? mix : 1);
+      let shown = x.alpha * (crowded(toSpot) ? 1 - mix : crowded(fromSpot) ? mix : 1);
       if (crowded(toSpot)) toSpot = fromSpot;
       else if (crowded(fromSpot)) fromSpot = toSpot;
       const b = spotOffset(toSpot, r, w, h, short(x.lines, x.v));
@@ -600,6 +616,13 @@ class Renderer implements ChartRenderer {
       }
       const bx = Math.round(px * v.dpr) / v.dpr;
       const by = Math.round(py * v.dpr) / v.dpr;
+
+      // Whatever the layout intended, never print over a block that matters more, or an airport's name.
+      let deep = 0;
+      for (const o of rank === 0 ? [...names, ...put] : put) deep = Math.max(deep, Math.min(Math.min(bx + w, o.x + o.w) - Math.max(bx, o.x), Math.min(by + h, o.y + o.h) - Math.max(by, o.y)));
+      if (rank < 3) shown *= 1 - smooth((deep - 1) / 4);
+      if (shown < 0.02) continue;
+      if (shown > x.alpha * 0.5) put.push({ x: bx, y: by, w, h });
 
       // The leader runs from the aircraft to the nearest point of the block.
       if (!short(x.lines, x.v) && x.v.status !== 'lost') {

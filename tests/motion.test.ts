@@ -108,37 +108,35 @@ describe('motion', () => {
     }
   });
 
-  it('never takes back what was shown, however late an event arrives', () => {
-    for (const seed of [2, 3, 5, 7, 11]) {
-      const events = [...busy(seed), ...family().filter((e) => e.flight !== 'a')].sort((x, y) => x.t - y.t);
-      let r = seed;
-      const rand = () => ((r = (r * 48271) % 2147483647) / 2147483647);
-      // Up to 14 seconds late, a few at a time and out of order.
-      const arriving = events.map((e) => ({ e, at: e.t + (rand() < 0.4 ? rand() * 14_000 : rand() * 1500) })).sort((x, y) => x.at - y.at);
-      const h = createHistory();
-      const m = motionFor(h, true);
-      const shown: Array<{ key: string; t: number; pose: ReturnType<Motion['poseAt']> }> = [];
-      const prev = new Map<string, { x: number; y: number; aboard: boolean }>();
-      let i = 0;
-      const dt = 1 / 20;
-      for (let s = 0; s < 150; s += dt) {
-        const t = T0 + s * 1000;
-        const from = i;
-        while (i < arriving.length && arriving[i]!.at <= t) i++;
-        if (i > from) applyEvents(h, arriving.slice(from, i).map((x) => x.e));
-        m.frame(t);
-        for (const key of h.order) {
-          const pose = m.poseAt(key, t);
-          if (!pose) continue;
-          const was = prev.get(key);
-          const limit = key === 'a' ? FLY.speedMax * 1.05 : 320;
-          if (was && !(was.aboard && pose.aboard)) expect(Math.hypot(pose.x - was.x, pose.y - was.y), `${key} at ${s.toFixed(2)}`).toBeLessThanOrEqual(limit * dt);
-          prev.set(key, pose);
-          if (Math.floor(s / dt) % 40 === 0) shown.push({ key, t, pose });
-        }
+  it.each([2, 3, 5, 7, 11])('never takes back what was shown, however late an event arrives (%i)', (seed) => {
+    const events = [...busy(seed), ...family().filter((e) => e.flight !== 'a')].sort((x, y) => x.t - y.t);
+    let r = seed;
+    const rand = () => ((r = (r * 48271) % 2147483647) / 2147483647);
+    // Up to 14 seconds late, a few at a time and out of order.
+    const arriving = events.map((e) => ({ e, at: e.t + (rand() < 0.4 ? rand() * 14_000 : rand() * 1500) })).sort((x, y) => x.at - y.at);
+    const h = createHistory();
+    const m = motionFor(h, true);
+    const shown: Array<{ key: string; t: number; pose: ReturnType<Motion['poseAt']> }> = [];
+    const prev = new Map<string, { x: number; y: number; aboard: boolean }>();
+    let i = 0;
+    const dt = 1 / 20;
+    for (let s = 0; s < 150; s += dt) {
+      const t = T0 + s * 1000;
+      const from = i;
+      while (i < arriving.length && arriving[i]!.at <= t) i++;
+      if (i > from) applyEvents(h, arriving.slice(from, i).map((x) => x.e));
+      m.frame(t);
+      for (const key of h.order) {
+        const pose = m.poseAt(key, t);
+        if (!pose) continue;
+        const was = prev.get(key);
+        const limit = key === 'a' ? FLY.speedMax * 1.05 : 320;
+        if (was && !(was.aboard && pose.aboard)) expect(Math.hypot(pose.x - was.x, pose.y - was.y), `${key} at ${s.toFixed(2)}`).toBeLessThanOrEqual(limit * dt);
+        prev.set(key, pose);
+        if (Math.floor(s / dt) % 40 === 0) shown.push({ key, t, pose });
       }
-      for (const x of shown) expect(m.poseAt(x.key, x.t)).toEqual(x.pose);
     }
+    for (const x of shown) expect(m.poseAt(x.key, x.t)).toEqual(x.pose);
   });
 
   it('shows a flight that turns up late leaving its stand, not in mid-air', () => {

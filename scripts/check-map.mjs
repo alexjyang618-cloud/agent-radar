@@ -122,6 +122,25 @@ try {
   await win.keyboard.press('0');
   await settle();
   check('0 returns home afterwards', same(await camera(), home));
+
+  // Pan well away, then choose a flight from the list.
+  for (let i = 0; i < 6; i++) await win.keyboard.press('+');
+  await settle();
+  await win.mouse.move(at.x, at.y);
+  await win.mouse.down();
+  await win.mouse.move(at.x + 380, at.y + 260, { steps: 8 });
+  await win.waitForTimeout(150);
+  await win.mouse.up();
+  await settle();
+  const away = await camera();
+  await win.locator('.rail button, [class*=strip]').filter({ hasText: /RDR/ }).first().click();
+  await settle();
+  const shown = await camera();
+  check('choosing a flight from the list brings it into view', (await selected()) && !same(away, shown), show(shown));
+  await win.keyboard.press('0');
+  await settle();
+  const beside = await camera();
+  check('the whole chart is framed beside the open panel', beside.zoom < home.zoom * 0.95, show(beside));
   check('no page errors', errors.length === 0, errors[0] ?? '');
 } finally {
   await app.close();

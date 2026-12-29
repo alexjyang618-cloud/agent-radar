@@ -144,6 +144,21 @@ With it, live and replay agree exactly as long as events arrive within that
 time. Bursts of tool calls become one turn. Status words and colours do not
 wait.
 
+Some events arrive up to 15 seconds late. In the live view the aircraft then
+starts its new course from where it was last drawn, at its normal speed. An
+offset bled away over a second or two was considered, but the gap can be half
+the chart, which is several times faster than anything here flies. Replay and
+export work the course out from event times alone, so a frame there depends on
+nothing but the history and the time. The two can differ for a few seconds
+after a late event.
+
+## Everyone who waits has their own air
+
+Aircraft work and wait in circles on the far side of a field from its name, one
+circle or berth each, and every circle takes 18 seconds. A subagent swarm turns
+as rings about one centre. The title and scale are printed in the margin, so
+nothing covers a site.
+
 ## Data blocks remember their side at fixed marks in time
 
 Blocks need memory so they do not flicker between sides, and a frame may not

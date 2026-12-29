@@ -11,14 +11,14 @@ type Body = RadarEvent extends infer E ? (E extends RadarEvent ? Omit<E, 't' | '
 const ev = (s: number, flight: string, body: Body): RadarEvent => ({ t: T0 + s * 1000, flight, source: 'demo', ...body }) as RadarEvent;
 
 const SITES_FIXED: SiteMap = { 'project:p1': 6, web: 40, 'mcp:notes': 45 };
-function motionFor(h: History): Motion {
+function motionFor(h: History, live = false): Motion {
   const map: SiteMap = { ...SITES_FIXED };
   return new Motion(h, {
     field(id) {
       if (map[id] === undefined) assignSites(map, h.airports.values());
       return fieldFor(id, map[id] ?? 0);
     },
-  });
+  }, live);
 }
 
 let n = 0;
@@ -116,7 +116,7 @@ describe('motion', () => {
       // Up to 14 seconds late, a few at a time and out of order.
       const arriving = events.map((e) => ({ e, at: e.t + (rand() < 0.4 ? rand() * 14_000 : rand() * 1500) })).sort((x, y) => x.at - y.at);
       const h = createHistory();
-      const m = motionFor(h);
+      const m = motionFor(h, true);
       const shown: Array<{ key: string; t: number; pose: ReturnType<Motion['poseAt']> }> = [];
       const prev = new Map<string, { x: number; y: number; aboard: boolean }>();
       let i = 0;
@@ -143,7 +143,7 @@ describe('motion', () => {
 
   it('shows a flight that turns up late leaving its stand, not in mid-air', () => {
     const h = createHistory();
-    const m = motionFor(h);
+    const m = motionFor(h, true);
     applyEvents(h, [ev(0, 'b', { kind: 'open', project })]);
     m.frame(T0 + 10_000);
     applyEvents(h, [ev(1, 'a', { kind: 'open', project }), work(2, 'a', { kind: 'web' })]);
@@ -152,6 +152,49 @@ describe('motion', () => {
     const p = m.poseAt('a', T0 + 10_016)!;
     expect(Math.hypot(p.x - stand.x, p.y - stand.y)).toBeLessThan(0.5);
     expect(m.since('a')).toBe(T0 + 10_000);
+  });
+
+  it('flies on from where it was drawn when an event is up to 15 seconds late', () => {
+    for (const late of [2, 3, 5, 10, 15]) for (let phase = 0; phase < 24; phase++) {
+      const at = 40 + phase * 0.7;
+      const h = buildHistory([ev(0, 'a', { kind: 'open', project }), work(1, 'a', area('src'))]);
+      const m = motionFor(h, true);
+      const news = work(at, 'a', { kind: 'web' });
+      const dt = 1 / 60;
+      let was: { x: number; y: number; heading: number } | null = null;
+      let told = false;
+      for (let s = at + late - 1; s < at + late + 25; s += dt) {
+        const t = T0 + s * 1000;
+        if (!told && s >= at + late) {
+          applyEvents(h, [news]);
+          told = true;
+        }
+        m.frame(t);
+        const p = m.poseAt('a', t)!;
+        if (was) {
+          expect(Math.hypot(p.x - was.x, p.y - was.y), `${late}s late, phase ${phase}`).toBeLessThanOrEqual(FLY.speedMax * dt * 1.001);
+          expect(Math.abs(Math.atan2(Math.sin(p.heading - was.heading), Math.cos(p.heading - was.heading))) / dt).toBeLessThanOrEqual(FLY.turnMax * 1.25);
+        }
+        was = p;
+      }
+      expect(m.legAt('a', T0 + (at + late + 25) * 1000)!.to).toBe('web');
+    }
+  });
+
+  it('gives replay and export the same path however the events arrived', () => {
+    const events = family();
+    const whole = motionFor(buildHistory(events));
+    const h = createHistory();
+    const m = motionFor(h);
+    let i = 0;
+    const arriving = events.map((e, k) => ({ e, at: e.t + ((k * 7919) % 12) * 1000 })).sort((x, y) => x.at - y.at);
+    for (let s = 1; s < 140; s += 1.7) {
+      const from = i;
+      while (i < arriving.length && arriving[i]!.at <= T0 + s * 1000) i++;
+      applyEvents(h, arriving.slice(from, i).map((x) => x.e));
+      for (const key of h.order) m.poseAt(key, T0 + s * 1000);
+    }
+    for (let s = 5; s < 130; s += 3.3) for (const key of ['a', 'a/0', 'a/3', 'a/17']) expect(m.poseAt(key, T0 + s * 1000)).toEqual(whole.poseAt(key, T0 + s * 1000));
   });
 
   it('gets a subagent back to a parent that is flying away', () => {

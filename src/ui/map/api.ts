@@ -40,6 +40,13 @@ export interface Frame {
   hovered?: string | null;
   /** Insets (CSS px) covered by panels, so labels and framing avoid them. */
   inset?: { left: number; right: number; top: number; bottom: number };
+  /**
+   * The window is showing the present as it happens. An event that arrives late
+   * then sends an aircraft on from where it was last drawn, rather than moving
+   * it. Leave this out for replay and export, where a frame must follow from
+   * the history alone.
+   */
+  live?: boolean;
   /** Hold the range ring still, for people who prefer reduced motion. */
   still?: boolean;
 }

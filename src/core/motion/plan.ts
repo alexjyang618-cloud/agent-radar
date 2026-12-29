@@ -6,10 +6,16 @@
  * decision to start a new leg takes effect `reactMs` after the event that
  * caused it. A leg depends only on events before it starts.
  *
- * What has been shown is never taken back. Some events arrive many seconds
- * after they happened. If the aircraft has already been asked for at a later
- * time than the one a decision should have taken effect, the decision takes
- * effect at that later time instead, from wherever the aircraft then is.
+ * Some events arrive many seconds after they happened. There are two ways to
+ * take them, and a `Motion` is made for one or the other:
+ *
+ * - Exact, for replay and export. A path follows from the history alone. If an
+ *   event is slipped in behind what was already worked out, it is worked out
+ *   again, so the same history always gives the same path.
+ * - Live. What has been shown is never taken back. If the aircraft has already
+ *   been drawn at a later time than the one a decision should have taken effect,
+ *   the decision takes effect at that later time instead, from wherever the
+ *   aircraft then is. It turns and flies there at its normal speed.
  *
  * Nothing is stepped from frame to frame. The one exception is a subagent
  * rejoining its parent: the parent's own path is not known in advance, so that
@@ -100,6 +106,10 @@ interface Plan {
   /** Everything heard up to this moment has been checked for silence. */
   heardTo: number;
   plannedTo: number;
+  /** Entries at or before `plannedTo`, to tell when one was slipped in behind it. */
+  used: number;
+  /** The project it was given a stand at. A flight's home can be corrected once it is known. */
+  home: string;
   slot: number;
 }
 
@@ -154,18 +164,22 @@ export class Motion {
   private shownTo = -Infinity;
   private known = -1;
   private arrived = new Map<string, number>();
+  /** Exact only: goes up when paths had to be worked out again. */
+  revision = 0;
 
   constructor(
     private readonly history: History,
     private readonly places: Places,
+    private readonly live = false,
   ) {}
 
   /**
-   * Call before drawing an instant. A flight that appears once drawing has
+   * Live only: call before drawing an instant. A flight that appears once drawing has
    * begun starts from the present, however long ago its first event was, so it
    * is seen to leave its stand rather than turning up in mid-air.
    */
   frame(t: number): void {
+    if (!this.live) return;
     const { order } = this.history;
     if (this.known >= 0) {
       for (let i = this.known; i < order.length; i++) {
@@ -312,6 +326,8 @@ export class Motion {
       seenHeard: 0,
       heardTo: -Infinity,
       plannedTo: this.arrived.get(key) ?? -Infinity,
+      used: 0,
+      home: rec.project.key,
       slot: 0,
     };
     this.plans.set(key, plan);
@@ -338,14 +354,20 @@ export class Motion {
     const { rec } = plan;
     if (t <= plan.plannedTo && rec.heard.length === plan.seenHeard) return;
     if (rec.heard.length !== plan.seenHeard) {
+      if (plan.home !== rec.project.key) {
+        plan.home = rec.project.key;
+        if (!this.live) this.forget(plan);
+        if (!rec.parent) plan.slot = this.slotFor(rec);
+      }
+      if (!this.live && usedBy(rec, plan.plannedTo) !== plan.used) this.forget(plan);
       plan.seenHeard = rec.heard.length;
       // Entries may have been slipped in behind what was already used. They
       // are out of date by now, so carry on from after the last one used.
       plan.nextStatus = after(rec.status, plan.status, plan.nextStatus);
       plan.nextTrack = after(rec.track, plan.track, plan.nextTrack);
     }
-    // Nothing before this may change.
-    const shown = plan.plannedTo + 1;
+    // Live, nothing before this may change.
+    const shown = this.live ? plan.plannedTo + 1 : -Infinity;
     const until = Math.max(t, plan.plannedTo);
 
     for (;;) {
@@ -367,10 +389,28 @@ export class Motion {
       this.decide(plan, when);
     }
     plan.plannedTo = until;
+    plan.used = usedBy(rec, until);
 
     // Spoken for by a subagent, or by an event that filled in the silence.
     const last = plan.legs[plan.legs.length - 1];
     if (last?.kind === 'lost' && last.t0 < until && until >= shown && flightAt(this.history, rec, until)?.status !== 'lost') this.decide(plan, until);
+  }
+
+  /** Start again: this path, and those of any subagents, which are flown relative to it. */
+  private forget(plan: Plan): void {
+    if (plan.plannedTo > -Infinity) this.revision++;
+    plan.legs = [];
+    plan.nextStatus = 0;
+    plan.nextTrack = 0;
+    plan.status = null;
+    plan.track = null;
+    plan.heardTo = -Infinity;
+    plan.plannedTo = -Infinity;
+    plan.used = 0;
+    for (const key of plan.rec.children) {
+      const child = this.plans.get(key);
+      if (child) this.forget(child);
+    }
   }
 
   /** Freeze an aircraft that went quiet, and let it go when it is heard again. */
@@ -806,4 +846,10 @@ function lastIndexUpTo(list: readonly number[], t: number): number {
   let i = list.length - 1;
   while (i >= 0 && list[i]! > t) i--;
   return i;
+}
+
+function usedBy(rec: FlightRecord, t: number): number {
+  let n = lastIndexUpTo(rec.heard, t) + 1;
+  for (const list of [rec.status, rec.track]) for (let i = list.length - 1; i >= 0; i--) if (list[i]!.t <= t) n++;
+  return n;
 }

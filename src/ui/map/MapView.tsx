@@ -116,6 +116,7 @@ function run(canvas: HTMLCanvasElement): () => void {
         selected: store.selected,
         hovered,
         inset,
+        live: store.isLive(),
         still: reduced.matches,
       });
 

@@ -70,15 +70,14 @@ function presence(v: FlightView, t: number, since: number): number {
 
 const short = (lines: Line[], v: FlightView): boolean => lines.length === 1 && v.depth > 0;
 
-/**
- * One per history, shared by the screen and the exporter: what has been shown
- * once is what a replay or a clip of it shows too.
- */
-const motions = new WeakMap<History, Motion>();
+const exact = new WeakMap<History, Motion>();
+const live = new WeakMap<History, Motion>();
 
-function motionFor(h: History): Motion {
-  let m = motions.get(h);
-  if (!m) motions.set(h, (m = new Motion(h, sitesFor(h))));
+/** Replay and export share one that follows from the history alone. The live view keeps its own. */
+function motionFor(h: History, isLive: boolean): Motion {
+  const all = isLive ? live : exact;
+  let m = all.get(h);
+  if (!m) all.set(h, (m = new Motion(h, sitesFor(h), isLive)));
   return m;
 }
 
@@ -99,6 +98,8 @@ class Renderer implements ChartRenderer {
   private ids = new WeakMap<object, number>();
   private nextId = 1;
   private hits: Hit[] = [];
+  /** Whether the last frame was of the live view, so `locate` agrees with it. */
+  private live = false;
   private measure: Canvas2D | null = null;
 
   constructor() {
@@ -116,7 +117,8 @@ class Renderer implements ChartRenderer {
   draw(f: Frame): void {
     const { ctx, history, t, naming } = f;
     const v = viewOf(f);
-    const motion = motionFor(history);
+    const motion = motionFor(history, f.live === true);
+    this.live = f.live === true;
     motion.frame(t);
     const world = worldAt(history, t);
     const blocksIn = world.groundStop ? { ...v, top: v.top + BAND } : v;
@@ -250,7 +252,7 @@ class Renderer implements ChartRenderer {
   }
 
   private drawTrails(ctx: Canvas2D, v: View, craft: Craft[], motion: Motion, t: number, f: Frame): void {
-    const context = String(this.id(f.history));
+    const context = `${this.id(motion)}|${motion.revision}`;
     if (context !== this.trailOf) {
       this.trailOf = context;
       this.trail.clear();
@@ -523,7 +525,7 @@ class Renderer implements ChartRenderer {
     // Layouts are worked out at a rounded zoom so that zooming does not redo them every frame.
     const zoom = Math.pow(2, Math.round(Math.log2(v.zoom) * 4) / 4);
     const k = symbolScale(zoom);
-    this.layouts.use([this.id(history), this.id(naming), zoom, f.selected ?? '', f.hovered ?? ''].join('|'));
+    this.layouts.use([this.id(motion), motion.revision, this.id(naming), zoom, f.selected ?? '', f.hovered ?? ''].join('|'));
     const scene = (mark: number): Scene => {
       const at = mark * MARK_MS;
       // Positions already lag events by `reactMs`; words are read with the same lag.
@@ -633,7 +635,7 @@ class Renderer implements ChartRenderer {
   locate(history: History, key: string, t: number): Located | null {
     const rec = history.flights.get(key);
     if (!rec || !flightAt(history, rec, t)) return null;
-    const p = motionFor(history).poseAt(key, t);
+    const p = motionFor(history, this.live).poseAt(key, t);
     return p ? { x: p.x, y: p.y, heading: p.heading } : null;
   }
 

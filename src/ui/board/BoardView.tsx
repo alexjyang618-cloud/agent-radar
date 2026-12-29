@@ -1,4 +1,295 @@
-/** PLACEHOLDER. The full-window split-flap departures board. */
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import type { WorldView } from '../../core/world';
+import { clockTime, groundStopSentence, statusSentence } from '../../core/words';
+import { store, useFlight, useStore, useWorld } from '../app/store';
+import './board.css';
+import { FlapCanvas, type Strip } from './FlapCanvas';
+import { fit } from './flaps';
+import { layoutBoard, type BoardLayout, type ColumnId } from './layout';
+import { quietReason, sourceTrouble } from './quiet';
+import { INK, boardRows, paginate, steadyPlaces, type BoardRow, type HeldPlace } from './rows';
+
+/** How long a page stays up, and how long the board waits after someone turns one by hand. */
+const PAGE_MS = 20_000;
+const PAGE_HAND_MS = 60_000;
+
+const BRIGHT_COLUMNS: ReadonlySet<ColumnId> = new Set(['flight', 'to', 'status', 'remarks']);
+const CLOCK_CELLS = 5;
+const headerHeight = (layout: BoardLayout) => Math.max(layout.scale.cellH, 40);
+
+function showOnMap(key: string): void {
+  store.select(key);
+  store.setView('map');
+}
+
 export function BoardView() {
-  return <div className="placeholder">Board</div>;
+  const s = useStore();
+  const world = useWorld(2);
+  const root = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<{ w: number; h: number; dpr: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const el = root.current!;
+    const measure = () => setSize({ w: el.clientWidth, h: el.clientHeight, dpr: window.devicePixelRatio });
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    measure();
+    return () => observer.disconnect();
+  }, []);
+
+  const layout = useMemo(() => (size ? layoutBoard(size.w, size.h) : null), [size]);
+
+  const held = useRef(new Map<string, HeldPlace>());
+  const pages = useMemo(() => {
+    if (!layout) return [[]];
+    const { urgent, rest } = boardRows(world);
+    // Replay shows each moment exactly; only the live board is steadied.
+    if (s.isLive()) {
+      const now = performance.now();
+      const ids = new Set([...urgent, ...rest].map((r) => r.id));
+      for (const id of held.current.keys()) if (!ids.has(id)) held.current.delete(id);
+      return paginate({ urgent: steadyPlaces(urgent, held.current, now), rest: steadyPlaces(rest, held.current, now) }, layout.rows);
+    }
+    held.current.clear();
+    return paginate({ urgent, rest }, layout.rows);
+  }, [world, layout, s]);
+
+  const [page, setPage] = useState(0);
+  const waitUntil = useRef(0);
+  const pageCount = pages.length;
+  const shown = Math.min(page, pageCount - 1);
+  useEffect(() => {
+    if (pageCount < 2) return;
+    const id = setInterval(() => {
+      if (performance.now() < waitUntil.current) return;
+      setPage((n) => (n + 1) % pageCount);
+    }, PAGE_MS);
+    return () => clearInterval(id);
+  }, [pageCount]);
+
+  const turn = useCallback(
+    (by: number) => {
+      waitUntil.current = performance.now() + PAGE_HAND_MS;
+      setPage((n) => (Math.min(n, pageCount - 1) + by + pageCount) % pageCount);
+    },
+    [pageCount],
+  );
+
+  const rows = pages[shown] ?? [];
+  const empty = world.flights.length === 0 ? quietReason(s, world.t) : null;
+
+  return (
+    <div
+      ref={root}
+      className="board"
+      onPointerMove={() => {
+        // A moving pointer means someone is reading. A parked one must not stop the board.
+        waitUntil.current = Math.max(waitUntil.current, performance.now() + PAGE_MS);
+      }}
+    >
+      {layout && size && (
+        <>
+          <Flaps layout={layout} size={size} rows={rows} time={clockTime(world.t)} notice={empty?.flaps ?? null} />
+          <Header layout={layout} world={world} page={shown} pageCount={pageCount} turn={turn} quiet={empty?.note ?? null} />
+          <Lines layout={layout} rows={rows} turn={pageCount > 1 ? turn : null} />
+        </>
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ flaps ----
+
+function Flaps(props: {
+  layout: BoardLayout;
+  size: { w: number; h: number; dpr: number };
+  rows: BoardRow[];
+  time: string;
+  /** Ten characters shown in the Flight column when there are no flights. */
+  notice: string | null;
+}) {
+  const { layout, size, rows, time, notice } = props;
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const flaps = useRef<FlapCanvas | null>(null);
+  const [ready, setReady] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    // The characters are drawn once into an atlas, so the typeface must be in first.
+    void Promise.all([400, 700].map((w) => document.fonts.load(`${w} ${layout.scale.type}px "B612 Mono"`))).then(() => {
+      if (cancelled || !canvas.current) return;
+      flaps.current ??= new FlapCanvas(canvas.current);
+      const { cellW, cellH, pitch, type } = layout.scale;
+      const strips: Strip[] = [{ x: layout.right - CLOCK_CELLS * cellW, y: layout.headerY + (headerHeight(layout) - cellH) / 2, cells: CLOCK_CELLS, drum: 'clock' }];
+      for (let r = 0; r < layout.rows; r++) {
+        for (const c of layout.columns) strips.push({ x: c.x, y: layout.rowsY + r * pitch, cells: c.cells, drum: c.drum });
+      }
+      flaps.current.setGeometry({ width: size.w, height: size.h, cellW, cellH, type, strips }, size.dpr);
+      setReady((n) => n + 1);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [layout, size]);
+
+  useEffect(
+    () => () => {
+      flaps.current?.dispose();
+      flaps.current = null;
+    },
+    [],
+  );
+
+  useLayoutEffect(() => {
+    const f = flaps.current;
+    if (!f || ready === 0) return;
+    f.setText(0, fit(time, CLOCK_CELLS, 'right'), INK.bright, 0);
+    let strip = 1;
+    for (let r = 0; r < layout.rows; r++) {
+      const row = rows[r];
+      let order = r * 2;
+      for (const c of layout.columns) {
+        const text = row ? row.cells[c.id] : r === 0 && c.id === 'flight' && notice ? notice : '';
+        const ink = row ? (BRIGHT_COLUMNS.has(c.id) ? row.ink : row.detailInk) : INK.plain;
+        f.setText(strip++, fit(text, c.cells, c.align), ink, order);
+        order += c.cells;
+      }
+    }
+    f.commit();
+  }, [ready, layout, rows, time, notice]);
+
+  return <canvas ref={canvas} className="board-flaps" aria-hidden="true" />;
+}
+
+// ----------------------------------------------------------------- header ----
+
+function Header(props: {
+  layout: BoardLayout;
+  world: WorldView;
+  page: number;
+  pageCount: number;
+  turn: (by: number) => void;
+  quiet: string | null;
+}) {
+  const { layout, world, page, pageCount, turn, quiet } = props;
+  const s = useStore();
+  const selected = useFlight(s.selected);
+  const { scale } = layout;
+  const stop = world.groundStop;
+  const height = headerHeight(layout);
+  const clockWidth = CLOCK_CELLS * scale.cellW;
+  const trouble = quiet === null ? sourceTrouble(s) : null;
+
+  return (
+    <>
+      <header
+        className="board-header"
+        data-stop={stop !== null}
+        data-title={scale.title}
+        data-label={scale.label}
+        style={{ left: layout.left, top: layout.headerY, width: layout.right - layout.left - clockWidth - scale.cellW, height }}
+      >
+        <h1>{stop ? 'Ground stop' : 'Departures'}</h1>
+        {stop ? (
+          <p>{groundStopSentence(stop)}</p>
+        ) : quiet ? (
+          <p>{quiet}</p>
+        ) : trouble ? (
+          <p>{trouble}</p>
+        ) : selected ? (
+          <p>
+            <span className="mono board-callsign">{selected.callsign}</span>
+            <span className="board-sentence">{statusSentence(selected)}</span>
+          </p>
+        ) : null}
+        {selected && (
+          <button className="board-button" onClick={() => showOnMap(selected.key)}>
+            Show {stop ? selected.callsign : ''} on the map
+          </button>
+        )}
+        <div className="board-controls">
+          {s.mode === 'demo' && <span className="board-demo">Demo data</span>}
+          {pageCount > 1 && (
+            <button className="board-button" onClick={() => turn(1)} title="Next page (Page Down)">
+              Page <span className="mono">{page + 1}</span> of <span className="mono">{pageCount}</span>
+            </button>
+          )}
+        </div>
+      </header>
+      <div className="board-labels" data-label={scale.label} style={{ top: layout.labelsY }} aria-hidden="true">
+        {layout.columns.map((c) => (
+          <span key={c.id} style={{ left: c.x, width: c.width, textAlign: c.align }}>
+            {c.label}
+          </span>
+        ))}
+      </div>
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ lines ----
+
+/** The line to frame: the flight's own, or its swarm's when it has none. */
+function markedRow(rows: readonly BoardRow[], selected: string | null): number {
+  if (selected === null) return -1;
+  const own = rows.findIndex((r) => r.id === selected);
+  return own >= 0 ? own : rows.findIndex((r) => r.flight === selected);
+}
+
+/** Invisible buttons over the drawn rows: clicking, focus and screen readers. */
+function Lines({ layout, rows, turn }: { layout: BoardLayout; rows: BoardRow[]; turn: ((by: number) => void) | null }) {
+  const s = useStore();
+  const list = useRef<HTMLOListElement>(null);
+
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
+      if (event.target instanceof HTMLElement && event.target.closest('input, select, textarea, [role="slider"]')) return;
+      if (turn && (event.key === 'PageDown' || event.key === 'PageUp')) {
+        event.preventDefault();
+        turn(event.key === 'PageDown' ? 1 : -1);
+        return;
+      }
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      if (rows.length === 0) return;
+      event.preventDefault();
+      const by = event.key === 'ArrowDown' ? 1 : -1;
+      const at = markedRow(rows, store.selected);
+      let next = at < 0 ? 0 : at + by;
+      // A swarm's line selects its parent, which is already the line above.
+      while (rows[next] && rows[next]!.flight === store.selected) next += by;
+      if (!rows[next]) return;
+      store.select(rows[next]!.flight);
+      list.current?.querySelectorAll('button')[next]?.focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [rows, turn]);
+
+  const open = (event: KeyboardEvent, row: BoardRow) => {
+    if (event.key === 'Enter' && s.selected === row.flight) {
+      event.preventDefault();
+      showOnMap(row.flight);
+    }
+  };
+
+  const marked = markedRow(rows, s.selected);
+  const inset = Math.round(layout.scale.cellW / 2);
+  return (
+    <ol className="board-lines" ref={list} aria-label="Flights">
+      {rows.map((row, i) => (
+        <li key={row.id} style={{ top: layout.rowsY + i * layout.scale.pitch, height: layout.scale.cellH }}>
+          <button
+            className="board-line"
+            style={{ left: layout.left - inset, width: layout.right - layout.left + inset * 2 }}
+            aria-pressed={i === marked}
+            aria-label={row.spoken}
+            onClick={() => store.select(row.flight)}
+            onDoubleClick={() => showOnMap(row.flight)}
+            onKeyDown={(event) => open(event, row)}
+          />
+        </li>
+      ))}
+    </ol>
+  );
 }

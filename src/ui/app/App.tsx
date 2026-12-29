@@ -38,7 +38,7 @@ export function App() {
         {s.view === 'map' ? (
           <>
             <MapView />
-            {s.railOpen && <FlightRail />}
+            <FlightRail />
             {s.selected && <DetailPanel flightKey={s.selected} />}
           </>
         ) : (

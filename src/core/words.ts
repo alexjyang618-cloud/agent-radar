@@ -3,8 +3,8 @@
  * board, the strips and the detail panel always agree. Plain and short.
  */
 
-import type { FaultType, Place } from './events';
-import type { Airport, FlightView } from './world';
+import type { FaultType, HoldReason, Place } from './events';
+import type { Airport, FlightView, WorldView } from './world';
 
 /** One or two words, upper case, for the board and data blocks. */
 export function statusWord(v: FlightView): string {
@@ -145,4 +145,89 @@ export function fuelText(fuel: FlightView['fuel']): string {
   if (!fuel) return '--';
   const pct = Math.round(fuel.remaining * 100);
   return `${fuel.windowGuess ? '~' : ''}${pct}%`;
+}
+
+/** Time in a state for the board and the strips, to the minute: "<1m", "4m", "1h04m". */
+export function elapsedShort(ms: number): string {
+  const minutes = Math.floor(Math.max(0, ms) / 60_000);
+  if (minutes < 1) return '<1m';
+  if (minutes < 60) return `${minutes}m`;
+  return `${Math.floor(minutes / 60)}h${pad(minutes % 60)}m`;
+}
+
+const HOLD_REMARK: Record<HoldReason, string> = {
+  permission: 'PERMISSION',
+  question: 'QUESTION',
+  plan: 'PLAN',
+  input: 'YOUR INPUT',
+};
+
+const FAULT_REMARK: Record<FaultType, string> = {
+  rate_limit: 'RATE LIMIT',
+  overloaded: 'OVERLOADED',
+  server: 'SERVER ERROR',
+  auth: 'SIGN-IN FAILED',
+  other: 'ERROR',
+};
+
+/** The board's remarks column: why a flight is held or failed, or what is unusual. Often empty. */
+export function remarkWord(v: FlightView): string {
+  switch (v.status) {
+    case 'holding': {
+      const reason = HOLD_REMARK[v.hold?.reason ?? 'input'];
+      return v.hold?.certainty === 'inferred' ? `LIKELY ${reason}` : reason;
+    }
+    case 'diverted':
+      return FAULT_REMARK[v.fault ?? 'other'];
+    case 'lost':
+      return 'LIKELY STOPPED';
+    case 'airborne':
+      if (v.groundStopped) return 'GROUND STOP';
+      if (v.refuelling) return 'REFUEL';
+      if (v.turbulence) return 'TURB';
+      return '';
+    case 'parked':
+      return '';
+  }
+}
+
+/** A sentence for a flight that is up but not flying normally, or null. No full stop. */
+export function troubleSentence(v: FlightView): string | null {
+  if (v.status !== 'airborne' && v.status !== 'holding') return null;
+  if (v.groundStopped) return 'Held by the rate limit';
+  if (v.refuelling) return 'Refuelling: context was compacted';
+  if (v.turbulence) return 'Turbulence: several tool calls failed';
+  return null;
+}
+
+/** Why a state is a guess, in plain words, or null when it was observed. */
+export function guessSentence(v: FlightView): string | null {
+  if (v.status === 'holding' && v.hold?.certainty === 'inferred') {
+    return 'This is a guess. A tool call was requested and has not started, which usually means it is waiting on you.';
+  }
+  if (v.status === 'lost') {
+    return `This is a guess. Nothing has been heard since ${clockTime(v.lastHeardAt)}. It may have stopped, or it may be on a long task.`;
+  }
+  return null;
+}
+
+/** What a ground stop is and when it ends. */
+export function groundStopSentence(stop: NonNullable<WorldView['groundStop']>): string {
+  const start = `Rate limit hit at ${clockTime(stop.since)}.`;
+  if (stop.until !== undefined) {
+    return `${start} ${stop.certainty === 'inferred' ? 'Likely resets' : 'Resets'} at ${clockTime(stop.until)}.`;
+  }
+  return `${start} Likely still on. No reset time was given.`;
+}
+
+const VIA: Record<string, string> = {
+  cli: 'Command line',
+  't3-code': 'T3 Code',
+  desktop: 'Desktop app',
+  sdk: 'SDK',
+};
+
+/** How the session was started. Unknown values are shown as they are. */
+export function viaLabel(via: string): string {
+  return VIA[via] ?? via;
 }

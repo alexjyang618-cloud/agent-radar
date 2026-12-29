@@ -1,0 +1,291 @@
+/* Flight progress strips. Each strip is ruled into three fields, like the paper ones. */
+
+.rail {
+  position: absolute;
+  z-index: 2;
+  inset: 0 auto 0 0;
+  display: flex;
+  flex-direction: column;
+  width: var(--rail-w);
+  border-right: 1px solid var(--rule-1);
+  background: var(--ink-1);
+}
+
+.rail-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  height: 40px;
+  padding-left: var(--s-3);
+  border-bottom: 1px solid var(--rule-1);
+}
+
+.rail-header h2 {
+  margin: 0;
+  font-size: var(--t-16);
+  line-height: var(--lh-16);
+  font-weight: 700;
+}
+
+.rail-close {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  color: var(--ivory-2);
+}
+
+.rail-close:hover {
+  color: var(--ivory-0);
+}
+
+.rail-note {
+  margin: 0;
+  padding: var(--s-3);
+  color: var(--ivory-1);
+}
+
+.rail-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.rail-list::-webkit-scrollbar,
+.panel-body::-webkit-scrollbar {
+  width: 4px;
+}
+
+.rail-list::-webkit-scrollbar-thumb,
+.panel-body::-webkit-scrollbar-thumb {
+  background: var(--rule-2);
+}
+
+.mark {
+  flex: none;
+}
+
+/* ---------------------------------------------------------------- strip -- */
+
+.strip {
+  position: relative;
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr) 57px;
+  width: 100%;
+  border-bottom: 1px solid var(--rule-1);
+  text-align: left;
+  font-size: var(--t-12);
+  line-height: var(--lh-12);
+  color: var(--ivory-1);
+}
+
+.strip > span {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--s-1);
+  min-width: 0;
+  padding: var(--s-2) 0 7px var(--s-3);
+}
+
+.strip > .strip-body {
+  padding-right: var(--s-2);
+  padding-left: var(--s-2);
+  border-inline: 1px solid var(--rule-0);
+}
+
+.strip:hover {
+  background: var(--ink-2);
+}
+
+.strip-callsign {
+  font-size: var(--t-14);
+  line-height: var(--lh-12);
+  font-weight: 700;
+  color: var(--ivory-0);
+  white-space: nowrap;
+}
+
+.strip-model {
+  font-size: var(--t-11);
+  line-height: var(--lh-11);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.strip-route,
+.strip-state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.strip-route i {
+  overflow: hidden;
+  font-family: var(--sans);
+  text-overflow: ellipsis;
+}
+
+.strip-state {
+  color: var(--ivory-0);
+}
+
+.strip-age {
+  margin-left: auto;
+  color: var(--ivory-1);
+}
+
+.strip > .strip-fuel {
+  align-items: flex-end;
+  padding-right: var(--s-2);
+  padding-left: 0;
+}
+
+/* Why, across the full strip. Only strips with something to say have this line. */
+.strip > .strip-sentence {
+  grid-column: 1 / -1;
+  padding-block: var(--s-1) 3px;
+  border-top: 1px solid var(--rule-0);
+}
+
+/* Finished flights step back. */
+.strip[data-tone='quiet'],
+.strip[data-tone='quiet'] .strip-callsign,
+.strip[data-tone='quiet'] .strip-state,
+.strip[data-tone='quiet'] .strip-age {
+  color: var(--ivory-2);
+}
+
+/* A guess is drawn dashed. */
+.strip[data-tone='guess'] .strip-id {
+  outline: 1px dashed var(--rule-2);
+  outline-offset: -5px;
+}
+
+/* Waiting on you: the callsign field is filled, so it is found without reading. */
+.strip[data-tone='amber'],
+.strip[data-tone='amber'] .strip-state,
+.strip[data-tone='amber'] .strip-age {
+  color: var(--amber);
+}
+
+.strip[data-tone='amber'] .strip-id {
+  background: var(--amber);
+}
+
+.strip[data-tone='red'],
+.strip[data-tone='red'] .strip-state,
+.strip[data-tone='red'] .strip-age {
+  color: var(--red);
+}
+
+.strip[data-tone='red'] .strip-id {
+  background: var(--red);
+}
+
+.strip[data-tone='amber'] .strip-id > span,
+.strip[data-tone='red'] .strip-id > span {
+  color: var(--ink-0);
+}
+
+.strip[aria-pressed='true'] {
+  background: var(--ink-2);
+}
+
+.strip[aria-pressed='true']::after,
+.strip:focus-visible::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--ivory-0);
+}
+
+.strip:focus-visible {
+  outline: none;
+}
+
+/* ----------------------------------------------------------- subagents --- */
+
+.strip[data-nested='true'] {
+  font-size: var(--t-11);
+}
+
+.strip[data-nested='true'] > span {
+  padding-block: var(--s-1) 3px;
+}
+
+.strip[data-nested='true'] > .strip-id {
+  padding-left: 20px;
+}
+
+.strip[data-nested='true'] .strip-callsign {
+  font-size: var(--t-12);
+  font-weight: 400;
+}
+
+.strip-swarm {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  height: 28px;
+  padding: 0 var(--s-2) 0 var(--s-3);
+  border-bottom: 1px solid var(--rule-1);
+  font-size: var(--t-12);
+  line-height: var(--lh-12);
+  color: var(--ivory-1);
+}
+
+.strip-swarm:hover {
+  background: var(--ink-2);
+}
+
+.strip-swarm:focus-visible {
+  outline-offset: -1px;
+}
+
+.strip-swarm-count {
+  margin-left: auto;
+}
+
+/* --------------------------------------------------------------- closed -- */
+
+.rail-tab {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  height: 40px;
+  padding: 0 var(--s-3);
+  border-right: 1px solid var(--rule-1);
+  border-bottom: 1px solid var(--rule-1);
+  background: var(--ink-1);
+  color: var(--ivory-1);
+}
+
+.rail-tab:hover {
+  color: var(--ivory-0);
+}
+
+.rail-tab:focus-visible {
+  outline-offset: -1px;
+}
+
+.rail-tab-holding,
+.rail-tab-failed {
+  font-size: var(--t-12);
+}
+
+.rail-tab-holding {
+  color: var(--amber);
+}
+
+.rail-tab-failed {
+  color: var(--red);
+}

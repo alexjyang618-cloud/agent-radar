@@ -1,0 +1,248 @@
+/* Flight detail, on the right edge of the map. */
+
+.panel {
+  position: absolute;
+  z-index: 2;
+  inset: 0 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  width: var(--panel-w);
+  border-left: 1px solid var(--rule-1);
+  background: var(--ink-1);
+  animation: panel-in var(--dur-2) var(--ease);
+}
+
+@keyframes panel-in {
+  from { transform: translateX(100%); }
+}
+
+.panel p,
+.panel h2,
+.panel h3,
+.panel dl,
+.panel dd,
+.panel ul {
+  margin: 0;
+}
+
+.panel-header {
+  flex: none;
+  padding: var(--s-3) var(--s-4) var(--s-4);
+  border-bottom: 1px solid var(--rule-1);
+}
+
+.panel-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.panel-title h2 {
+  font-size: var(--t-28);
+  line-height: var(--lh-28);
+  font-weight: 700;
+}
+
+.panel-close {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-right: -14px;
+  color: var(--ivory-2);
+}
+
+.panel-close:hover {
+  color: var(--ivory-0);
+}
+
+.panel-status {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--t-16);
+  line-height: var(--lh-16);
+}
+
+.panel-header[data-tone='amber'] h2,
+.panel-header[data-tone='amber'] .panel-status {
+  color: var(--amber);
+}
+
+.panel-header[data-tone='red'] h2,
+.panel-header[data-tone='red'] .panel-status {
+  color: var(--red);
+}
+
+.panel-trouble {
+  color: var(--ivory-1);
+}
+
+/* Guesses look like guesses: ruled off with dashes. */
+.panel .panel-guess {
+  margin-top: var(--s-2);
+  padding-block: var(--s-2) 7px;
+  border-block: 1px dashed var(--rule-2);
+  font-size: var(--t-12);
+  line-height: var(--lh-12);
+  color: var(--ivory-1);
+}
+
+.panel-follow {
+  width: 100%;
+  height: 32px;
+  margin-top: var(--s-3);
+  border: 1px solid var(--rule-2);
+  transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
+}
+
+.panel-follow:hover {
+  background: var(--ink-2);
+}
+
+.panel-follow[aria-pressed='true'] {
+  border-color: var(--ivory-0);
+  background: var(--ink-2);
+}
+
+.panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.panel-body section {
+  padding: var(--s-3) var(--s-4) var(--s-4);
+}
+
+.panel-body section + section {
+  border-top: 1px solid var(--rule-1);
+}
+
+.panel-body h3 {
+  margin-bottom: var(--s-1);
+  font-size: var(--t-16);
+  line-height: var(--lh-16);
+  font-weight: 700;
+}
+
+/* ---------------------------------------------------------------- facts -- */
+
+.fact {
+  display: grid;
+  grid-template-columns: 108px minmax(0, 1fr);
+  padding: 2px 0;
+}
+
+.fact dt {
+  color: var(--ivory-2);
+}
+
+.fact dd {
+  overflow-wrap: anywhere;
+}
+
+.fact-line {
+  display: block;
+  color: var(--ivory-1);
+}
+
+.panel-link {
+  text-decoration: underline;
+  text-decoration-color: var(--rule-2);
+  text-underline-offset: 4px;
+}
+
+.panel-link:hover {
+  text-decoration-color: var(--ivory-0);
+}
+
+/* ----------------------------------------------------------------- fuel -- */
+
+.fuel-reading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  color: var(--ivory-1);
+}
+
+.fuel-number {
+  font-size: var(--t-28);
+  line-height: var(--lh-28);
+  color: var(--ivory-0);
+}
+
+.panel .fuel-scale {
+  display: block;
+  margin: var(--s-2) 0;
+}
+
+.panel-note,
+.panel-more {
+  font-size: var(--t-12);
+  line-height: var(--lh-12);
+  color: var(--ivory-1);
+}
+
+.panel .panel-note + .panel-note,
+.panel .panel-more {
+  margin-top: var(--s-1);
+}
+
+/* ---------------------------------------------------------------- lines -- */
+
+.lines {
+  padding: 0;
+  list-style: none;
+}
+
+.line {
+  display: flex;
+  gap: var(--s-3);
+  width: 100%;
+  padding: var(--s-1) 0;
+  font-size: var(--t-12);
+  line-height: var(--lh-12);
+  text-align: left;
+}
+
+.line-main {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.line-tool {
+  color: var(--ivory-2);
+  white-space: nowrap;
+}
+
+.line-callsign {
+  width: 76px;
+}
+
+.line-time,
+.line-end {
+  color: var(--ivory-1);
+}
+
+.line-button:hover {
+  background: var(--ink-2);
+}
+
+.line-button[data-tone='quiet'] {
+  color: var(--ivory-2);
+}
+
+.line-button[data-tone='amber'],
+.line-button[data-tone='amber'] .line-end {
+  color: var(--amber);
+}
+
+.line-button[data-tone='red'],
+.line-button[data-tone='red'] .line-end {
+  color: var(--red);
+}

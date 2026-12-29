@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <!-- Agent Radar. Ink #0a1c22 is the chart, ivory #ede4cf the aircraft and its range rings. -->
+  <rect width="24" height="24" fill="#0a1c22"/>
+  <path fill="#ede4cf" d="M12,2 C13,2 13.5,3.4 13.5,6 L13.5,9.4 L22,16 L22,18.4 L13.5,15.6 L13.5,18.4 L16,20.4 L16,22 L12,21.2 L8,22 L8,20.4 L10.5,18.4 L10.5,15.6 L2,18.4 L2,16 L10.5,9.4 L10.5,6 C10.5,3.4 11,2 12,2Z"/>
+</svg>

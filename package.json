@@ -5,7 +5,7 @@
   "description": "A live flight map for AI coding agents.",
   "private": true,
   "license": "MIT",
-  "author": "Agent Radar",
+  "author": "Agent Radar contributors",
   "type": "module",
   "main": "dist-electron/main.cjs",
   "scripts": {
@@ -18,7 +18,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "start": "electron .",
-    "package": "npm run build && electron-builder --win portable --x64 --publish never"
+    "package": "npm run build && node scripts/package.mjs",
+    "icons": "electron scripts/icons.cjs",
+    "smoke:exe": "node scripts/smoke-exe.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",
@@ -38,5 +40,81 @@
     "vite": "^8.4.6",
     "vitest": "^5.1.2",
     "webm-muxer": "^5.1.4"
+  },
+  "build": {
+    "appId": "dev.agentradar.app",
+    "productName": "Agent Radar",
+    "copyright": "Copyright (c) Agent Radar contributors",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**",
+      "dist-electron/**",
+      "package.json",
+      "!**/node_modules/**"
+    ],
+    "extraFiles": [
+      {
+        "from": "LICENSE",
+        "to": "licenses/agent-radar.txt"
+      },
+      {
+        "from": "src/ui/design/fonts/OFL.txt",
+        "to": "licenses/b612-fonts.txt"
+      },
+      {
+        "from": "node_modules/react/LICENSE",
+        "to": "licenses/react.txt"
+      },
+      {
+        "from": "node_modules/react-dom/LICENSE",
+        "to": "licenses/react-dom.txt"
+      },
+      {
+        "from": "node_modules/scheduler/LICENSE",
+        "to": "licenses/scheduler.txt"
+      },
+      {
+        "from": "node_modules/mp4-muxer/LICENSE",
+        "to": "licenses/mp4-muxer.txt"
+      },
+      {
+        "from": "node_modules/webm-muxer/LICENSE",
+        "to": "licenses/webm-muxer.txt"
+      }
+    ],
+    "electronDist": "node_modules/electron/dist",
+    "electronLanguages": [
+      "en-US"
+    ],
+    "npmRebuild": false,
+    "publish": null,
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "onlyLoadAppFromAsar": true
+    },
+    "afterPack": "scripts/after-pack.cjs",
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "executableName": "AgentRadar",
+      "icon": "build/icon.ico"
+    },
+    "portable": {
+      "artifactName": "Agent-Radar-${version}-${arch}.${ext}",
+      "unpackDirName": true,
+      "splashImage": "build/splash.bmp",
+      "requestExecutionLevel": "user",
+      "useZip": true
+    }
   }
 }

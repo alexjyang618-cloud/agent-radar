@@ -40,6 +40,8 @@ contextBridge.exposeInMainWorld('radarWindow', {
   onFullScreen(listener: (full: boolean) => void): () => void {
     const handler = (_event: IpcRendererEvent, full: boolean) => listener(full);
     ipcRenderer.on('radar:fullscreen', handler);
+    // The window may already be full screen, for example after a reload.
+    void call<boolean>('window.isFullScreen').then(listener);
     return () => {
       ipcRenderer.removeListener('radar:fullscreen', handler);
     };

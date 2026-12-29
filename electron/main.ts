@@ -1,22 +1,28 @@
 /**
- * Electron main process. Minimal working shell: one window, the engine, and
- * the IPC bridge. Window state, icon, single-instance, navigation lock and
- * packaging details are layered on top of this.
+ * Electron main process: one window, the engine, and the bridge between them.
  */
 
-import { app, BrowserWindow, dialog, ipcMain } from 'electron';
-import fs from 'node:fs';
+import { app, BrowserWindow, Menu, screen } from 'electron';
 import path from 'node:path';
 import type { EngineMode } from '../src/core/events';
 import { createEngine } from '../src/engine/create';
 import type { Engine } from '../src/engine/engine';
+import { registerIpc } from './ipc';
+import { isInside, lockDownDefaultSession, lockDownProcess } from './security';
+import { minimumSize, placeWindow, readSaved, writeSaved, type Rect, type SavedWindow } from './window-state';
 
-const TITLEBAR_HEIGHT = 40;
+const APP_ID = 'dev.agentradar.app';
+/** --titlebar-h, less the hairline under it, which then runs the full width. */
+const CAPTION_HEIGHT = 39;
 const INK = '#050d11';
 const IVORY = '#ede4cf';
+const PAGE_ROOT = path.join(__dirname, '..', 'dist');
+/** How long closing may wait for the engine before the app exits anyway. */
+const STOP_TIMEOUT_MS = 2000;
 
 // Tests and screenshots point the app at a scratch data folder and a fixture
-// sessions folder, so they never touch real settings or real sessions.
+// sessions folder, so they never touch real settings or real sessions. This
+// comes first: the single-instance lock belongs to the data folder.
 if (process.env.RADAR_DATA_DIR) app.setPath('userData', path.resolve(process.env.RADAR_DATA_DIR));
 
 let engine: Engine | null = null;
@@ -28,100 +34,174 @@ function initialMode(): EngineMode | undefined {
   return undefined;
 }
 
+/** Saves bounds as they change, so even a killed app remembers where it was. */
+function rememberWindow(w: BrowserWindow): void {
+  let timer: NodeJS.Timeout | null = null;
+  // While full screen Windows no longer says whether the window was maximised.
+  let maximized = w.isMaximized();
+
+  const save = () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+    if (w.isDestroyed()) return;
+    if (!w.isFullScreen() && !w.isMinimized()) maximized = w.isMaximized();
+    const state: SavedWindow = {
+      bounds: w.getNormalBounds(),
+      maximized,
+      displayId: screen.getDisplayMatching(w.getBounds()).id,
+    };
+    writeSaved(app.getPath('userData'), state);
+  };
+  const soon = () => {
+    timer ??= setTimeout(save, 500);
+  };
+  w.on('resize', soon);
+  w.on('move', soon);
+  w.on('maximize', soon);
+  w.on('unmaximize', soon);
+  w.on('close', save);
+  w.on('session-end', save);
+  w.on('closed', () => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
+/**
+ * Puts the window at exactly these bounds. On a display scaled to 125% or 150%
+ * Electron rounds outwards, so asking for a size gives one a pixel or three
+ * larger, and a window restored that way would grow on every launch. Ask, look
+ * at what came back, and correct for the difference.
+ */
+function settleBounds(w: BrowserWindow, want: Rect): void {
+  const ask = { ...want };
+  for (let i = 0; i < 4; i++) {
+    const got = w.getBounds();
+    if (got.x === want.x && got.y === want.y && got.width === want.width && got.height === want.height) return;
+    ask.x += want.x - got.x;
+    ask.y += want.y - got.y;
+    ask.width += want.width - got.width;
+    ask.height += want.height - got.height;
+    w.setBounds(ask);
+  }
+}
+
+/** Reload and developer tools, for unpackaged runs only. There is no menu to carry them. */
+function addDeveloperKeys(w: BrowserWindow): void {
+  w.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return;
+    const key = input.key.toLowerCase();
+    if (input.control && !input.shift && key === 'r') w.webContents.reload();
+    else if (key === 'f12' || (input.control && input.shift && key === 'i')) w.webContents.toggleDevTools();
+    else return;
+    event.preventDefault();
+  });
+}
+
+/** A crashed page on an unattended screen comes back by itself, but not in a loop. */
+function reloadAfterCrash(w: BrowserWindow): void {
+  let last = 0;
+  w.webContents.on('render-process-gone', (_event, details) => {
+    if (details.reason === 'clean-exit' || w.isDestroyed() || Date.now() - last < 30_000) return;
+    last = Date.now();
+    w.webContents.reload();
+  });
+}
+
 function createWindow(): void {
-  win = new BrowserWindow({
-    width: 1440,
-    height: 900,
-    minWidth: 960,
-    minHeight: 600,
+  const placement = placeWindow(readSaved(app.getPath('userData')), screen.getAllDisplays(), screen.getPrimaryDisplay());
+  const min = minimumSize(screen.getDisplayMatching(placement.bounds).workArea);
+  const w = new BrowserWindow({
+    ...placement.bounds,
+    minWidth: min.width,
+    minHeight: min.height,
     backgroundColor: INK,
     title: 'Agent Radar',
     show: false,
+    // The packaged app takes its icon from the executable.
+    icon: app.isPackaged ? undefined : path.join(__dirname, '..', 'build', 'icon.ico'),
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: INK, symbolColor: IVORY, height: TITLEBAR_HEIGHT },
+    titleBarOverlay: { color: INK, symbolColor: IVORY, height: CAPTION_HEIGHT },
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      webviewTag: false,
+      spellcheck: false,
     },
   });
-  win.once('ready-to-show', () => win?.show());
-  win.on('enter-full-screen', () => win?.webContents.send('radar:fullscreen', true));
-  win.on('leave-full-screen', () => win?.webContents.send('radar:fullscreen', false));
-  win.on('closed', () => {
+  win = w;
+  settleBounds(w, placement.bounds);
+
+  // The portable .exe runs from a temporary folder. A taskbar pin must point at
+  // the file the user downloaded, not at a copy that is deleted on exit.
+  const portable = process.env.PORTABLE_EXECUTABLE_FILE;
+  if (app.isPackaged && portable) {
+    w.setAppDetails({
+      appId: APP_ID,
+      appIconPath: portable,
+      appIconIndex: 0,
+      relaunchCommand: `"${portable}"`,
+      relaunchDisplayName: 'Agent Radar',
+    });
+  }
+
+  w.once('ready-to-show', () => {
+    if (placement.maximized) w.maximize();
+    w.show();
+    rememberWindow(w);
+  });
+  w.on('enter-full-screen', () => w.webContents.send('radar:fullscreen', true));
+  w.on('leave-full-screen', () => w.webContents.send('radar:fullscreen', false));
+  w.on('closed', () => {
     win = null;
   });
-  void win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
+  reloadAfterCrash(w);
+  if (!app.isPackaged) addDeveloperKeys(w);
+  void w.loadFile(path.join(PAGE_ROOT, 'index.html'));
 }
 
-function registerIpc(e: Engine): void {
-  const unsubscribers = new Map<number, () => void>();
+function focusWindow(): void {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
 
-  ipcMain.on('radar:subscribe', (event) => {
-    const sender = event.sender;
-    unsubscribers.get(sender.id)?.();
-    const off = e.subscribe((message) => {
-      if (!sender.isDestroyed()) sender.send('radar:message', message);
-    });
-    unsubscribers.set(sender.id, off);
-    sender.once('destroyed', () => {
-      off();
-      unsubscribers.delete(sender.id);
+function start(): void {
+  app.setAppUserModelId(APP_ID);
+  Menu.setApplicationMenu(null);
+  lockDownProcess();
+
+  app.on('second-instance', focusWindow);
+  app.on('window-all-closed', () => app.quit());
+
+  // Let the engine release its watchers and write preferences, then leave.
+  // Nothing here waits on Claude Code, and nothing outlives the window.
+  let stopped = false;
+  app.on('will-quit', (event) => {
+    if (stopped || !engine) return;
+    event.preventDefault();
+    const timeout = new Promise<void>((resolve) => setTimeout(resolve, STOP_TIMEOUT_MS));
+    void Promise.race([engine.stop().catch(() => undefined), timeout]).then(() => {
+      stopped = true;
+      app.exit(0);
     });
   });
 
-  ipcMain.handle('radar:call', async (event, method: string, args: unknown[]) => {
-    switch (method) {
-      case 'setMode':
-        return e.setMode(args[0] === 'demo' ? 'demo' : 'live');
-      case 'loadSince':
-        return typeof args[0] === 'number' ? e.loadSince(args[0]) : undefined;
-      case 'getPref':
-        return typeof args[0] === 'string' ? e.getPref(args[0]) : undefined;
-      case 'setPref':
-        if (typeof args[0] === 'string') e.setPref(args[0], args[1]);
-        return undefined;
-      case 'saveFile': {
-        const name = typeof args[0] === 'string' ? path.basename(args[0]) : 'agent-radar.mp4';
-        const data = args[1];
-        if (!(data instanceof Uint8Array)) return false;
-        const owner = BrowserWindow.fromWebContents(event.sender);
-        const options = { defaultPath: path.join(app.getPath('videos'), name) };
-        const result = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options);
-        if (result.canceled || !result.filePath) return false;
-        await fs.promises.writeFile(result.filePath, data);
-        return true;
-      }
-      case 'precise.state':
-        return e.precise.state();
-      case 'precise.install':
-        return e.precise.install();
-      case 'precise.uninstall':
-        return e.precise.uninstall();
-      case 'window.toggleFullScreen': {
-        const owner = BrowserWindow.fromWebContents(event.sender);
-        owner?.setFullScreen(!owner.isFullScreen());
-        return undefined;
-      }
-      default:
-        return undefined;
-    }
+  void app.whenReady().then(async () => {
+    lockDownDefaultSession(PAGE_ROOT);
+    engine = createEngine({
+      dataDir: app.getPath('userData'),
+      appVersion: app.getVersion(),
+      initialMode: initialMode(),
+      claudeDir: process.env.RADAR_CLAUDE_DIR || undefined,
+    });
+    registerIpc(engine, () => win, (url) => isInside(PAGE_ROOT, url));
+    createWindow();
+    await engine.start();
   });
 }
 
-app.whenReady().then(async () => {
-  engine = createEngine({
-    dataDir: app.getPath('userData'),
-    appVersion: app.getVersion(),
-    initialMode: initialMode(),
-    claudeDir: process.env.RADAR_CLAUDE_DIR || undefined,
-  });
-  registerIpc(engine);
-  createWindow();
-  await engine.start();
-});
-
-app.on('window-all-closed', () => {
-  void engine?.stop().finally(() => app.quit());
-});
+if (app.requestSingleInstanceLock()) start();
+else app.quit();

@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { clockTimeSeconds } from '../../core/words';
 import { chrome } from './bridge';
 import { useStore, useTick, useWorld, type View } from './store';
@@ -15,10 +16,12 @@ export function TitleBar() {
   const s = useStore();
   const world = useWorld(1);
   useTick(1);
+  const [full, setFull] = useState(false);
+  useEffect(() => chrome.onFullScreen(setFull), []);
   const { holding, diverted, lost, airborne } = world.counts;
 
   return (
-    <header className="titlebar" data-desktop={chrome.isDesktop}>
+    <header className="titlebar" data-desktop={chrome.isDesktop} data-full={full}>
       <div className="titlebar-brand">Agent Radar</div>
 
       <nav className="titlebar-views" aria-label="View">

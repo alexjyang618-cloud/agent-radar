@@ -4,15 +4,17 @@ import { clockTime, groundStopSentence, statusSentence } from '../../core/words'
 import { store, useFlight, useStore, useWorld } from '../app/store';
 import './board.css';
 import { FlapCanvas, type Strip } from './FlapCanvas';
-import { fit } from './flaps';
+import { GLYPHS, fit } from './flaps';
 import { headerHeight, layoutBoard, type BoardLayout, type ColumnId } from './layout';
 import { quietReason, sourceTrouble } from './quiet';
 import { INK, boardRows, steadyPlaces, type BoardRow, type HeldPlace } from './rows';
-import { keepPlaces, layOut, pageRows, type Plan } from './slots';
+import { keepPlaces, layOut, pageRows, untidy, type Plan } from './slots';
 
 /** How long a page stays up, and how long the board waits after someone turns one by hand. */
 const PAGE_MS = 20_000;
 const PAGE_HAND_MS = 60_000;
+/** With one page there is nothing to turn to, so it is only put back in order this often. */
+const TIDY_MS = 60_000;
 /** Replay faster than this changes values too quickly for flaps to keep up. */
 const FLAP_RATE_MAX = 8;
 
@@ -69,11 +71,18 @@ export function BoardView() {
   }, [contents, layout, turned.count, s, s.epoch, s.replay, world.t]);
 
   const waitUntil = useRef(0);
+  const turnedAt = useRef(performance.now());
+  const urgentIds = useRef<ReadonlySet<string>>(new Set());
+  urgentIds.current = new Set(contents.urgent.map((r) => r.id));
   const pageCount = plan?.pages.length ?? 1;
   const shown = Math.min(turned.page, pageCount - 1);
   useEffect(() => {
     const id = setInterval(() => {
-      if (performance.now() < waitUntil.current) return;
+      const now = performance.now();
+      if (now < waitUntil.current) return;
+      const plan = last.current?.plan;
+      if (pageCount === 1 && now - turnedAt.current < TIDY_MS && !(plan && untidy(plan, urgentIds.current))) return;
+      turnedAt.current = now;
       setTurned((was) => ({ page: (Math.min(was.page, pageCount - 1) + 1) % pageCount, count: was.count + 1 }));
     }, PAGE_MS);
     return () => clearInterval(id);
@@ -131,7 +140,7 @@ function Flaps(props: {
   useEffect(() => {
     let cancelled = false;
     // The characters are drawn once into an atlas, so the typeface must be in first.
-    void Promise.all([400, 700].map((w) => document.fonts.load(`${w} ${layout.scale.type}px "B612 Mono"`))).then(() => {
+    void Promise.all([400, 700].map((w) => document.fonts.load(`${w} ${layout.scale.type}px ${getComputedStyle(document.documentElement).getPropertyValue('--mono')}`, GLYPHS))).then(() => {
       if (cancelled || !canvas.current) return;
       flaps.current ??= new FlapCanvas(canvas.current);
       const { cellW, cellH, pitch, type } = layout.scale;

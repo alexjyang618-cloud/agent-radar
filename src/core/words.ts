@@ -6,23 +6,36 @@
 import type { FaultType, HoldReason, Place } from './events';
 import type { Airport, FlightView, WorldView } from './world';
 
-/** One or two words, upper case, for the board and data blocks. */
+/**
+ * One or two words, upper case, for the board, strips and data blocks.
+ * A guess carries its own mark: a leading `~`. Nothing else adds one.
+ */
 export function statusWord(v: FlightView): string {
   switch (v.status) {
     case 'holding':
-      return 'HOLDING';
+      return v.hold?.certainty === 'inferred' ? '~HOLDING' : 'HOLDING';
     case 'diverted':
       return 'DIVERTED';
     case 'lost':
-      return 'NO CONTACT';
+      return '~NO CONTACT';
     case 'airborne':
-      return 'EN ROUTE';
+      // Caught by a rate limit: it is neither working nor waiting on the user.
+      return v.groundStopped ? 'HELD' : 'EN ROUTE';
     case 'parked':
       if (v.neverDeparted) return 'AT GATE';
       if (v.returned) return 'RETURNED';
       if (v.outcome === 'interrupted') return 'STOPPED';
       return 'LANDED';
   }
+}
+
+/**
+ * The moment a flight's "for" clock counts from. For most states that is when
+ * the state began. For lost contact it is when the flight was last heard,
+ * which is the fact; the moment we gave up on it is our own threshold.
+ */
+export function stateSince(v: FlightView): number {
+  return v.status === 'lost' ? v.contactAt : v.statusSince;
 }
 
 const FAULT: Record<FaultType, string> = {
@@ -236,7 +249,7 @@ export function guessSentence(v: FlightView): string | null {
     return 'This is a guess. A tool call was requested and has not started, which usually means it is waiting on you.';
   }
   if (v.status === 'lost') {
-    return `This is a guess. Nothing has been heard since ${clockTime(v.lastHeardAt)}. It may have stopped, or it may be on a long task.`;
+    return `This is a guess. Nothing has been heard since ${clockTime(stateSince(v))}. It may have stopped, or it may be on a long task.`;
   }
   return null;
 }

@@ -86,7 +86,7 @@ export class FlapCanvas {
     const gap = Math.max(1, Math.round(dpr));
     this.tileW = Math.round(g.cellW * dpr) - gap;
     this.tileH = Math.round(g.cellH * dpr);
-    this.hinge = Math.max(1, Math.floor((g.type >= 40 ? 2 : 1) * dpr));
+    this.hinge = Math.max(1, Math.floor(dpr));
     this.hingeBehind = g.type < 28;
     this.atlas = this.buildAtlas(g.type * dpr);
     this.turning.clear();

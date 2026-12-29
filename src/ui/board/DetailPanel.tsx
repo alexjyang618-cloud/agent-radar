@@ -9,6 +9,7 @@ import {
   elapsed,
   guessSentence,
   placeWords,
+  stateSince,
   statusSentence,
   statusWord,
   toolNoun,
@@ -22,7 +23,7 @@ import './panel.css';
 import { openCalls } from './blocked';
 import { byCallsign, shownSince } from './families';
 import { flightLog } from './log';
-import { CloseMark, FailMark, FuelScale, HoldMark } from './marks';
+import { FailMark, FuelScale, HoldMark } from './marks';
 
 const NAMING = PLAIN;
 /** Subagents listed before the rest are counted. */
@@ -133,10 +134,10 @@ function Details({ flightKey }: { flightKey: string }) {
             </Fact>
             {v.status === 'lost' ? (
               <Fact label="Last heard">
-                <span className="mono">{elapsed(t - v.statusSince)}</span> ago
+                <span className="mono">{elapsed(t - stateSince(v))}</span> ago
               </Fact>
             ) : (
-              <Fact label={`${stateLabel(v)} for`}>
+              <Fact label={stateLabel(v)}>
                 <span className="mono">{elapsed(t - shownSince(v, world.groundStop))}</span>
               </Fact>
             )}
@@ -237,18 +238,16 @@ function childRank(v: FlightView): number {
   return v.status === 'holding' ? 0 : v.status === 'diverted' ? 1 : v.status === 'parked' ? 3 : 2;
 }
 
-/** The status word as part of a sentence, with its guess mark spelt out. */
+/** What the time in the current state is called, with a guess mark spelt out. */
 function stateLabel(v: FlightView): string {
   const word = statusWord(v).toLowerCase();
-  const text = word.startsWith('~') ? `likely ${word.slice(1)}` : word;
+  const text = word.startsWith('~') ? `likely ${word.slice(1)}` : `${word} for`;
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 function Close() {
   return (
-    <button className="close" onClick={() => store.select(null)} aria-label="Close" title="Close (Esc)">
-      <CloseMark />
-    </button>
+    <button className="close" onClick={() => store.select(null)} aria-label="Close" title="Close (Esc)" />
   );
 }
 

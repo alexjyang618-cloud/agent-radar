@@ -25,9 +25,8 @@
   display: flex;
   flex: none;
   align-items: center;
-  justify-content: space-between;
-  height: 40px;
-  padding: 0 var(--s-1) 0 var(--s-3);
+  height: 48px;
+  padding-left: var(--s-3);
   border-bottom: 1px solid var(--rule-1);
 }
 

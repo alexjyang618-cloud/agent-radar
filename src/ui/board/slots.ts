@@ -61,3 +61,12 @@ export function pageRows(plan: Plan, page: number, rows: BoardRows): Array<Board
   const live = new Map([...rows.urgent, ...rows.rest].map((r) => [r.id, r]));
   return (plan.pages[page] ?? []).map((id) => (id === null ? null : (live.get(id) ?? null)));
 }
+
+/** Whether a page has blank rows between flights, or a calm flight above one that is urgent. */
+export function untidy(plan: Plan, urgent: ReadonlySet<string>): boolean {
+  return plan.pages.some((page) => {
+    const end = page.findLastIndex((id) => id !== null);
+    const lastUrgent = page.findLastIndex((id) => id !== null && urgent.has(id));
+    return page.some((id, i) => (id === null && i < end) || (id !== null && !urgent.has(id) && i < lastUrgent));
+  });
+}

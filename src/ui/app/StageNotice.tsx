@@ -1,44 +1,30 @@
+import { quietReason, sourceTrouble } from '../board/quiet';
 import { useStore, useWorld } from './store';
 
 /**
- * The few words the stage needs when there is nothing to draw, or when what is
- * drawn is not real. Set over the chart like a printed note.
+ * A note on the chart's margin for when there is nothing to draw. It says the
+ * same sentence as the flight list and the board, and offers the demo day.
  */
 export function StageNotice() {
   const s = useStore();
   const world = useWorld(1);
 
-  // The board says all of this in its own header and on its own flaps.
-  if (s.view === 'board') return null;
-  if (!s.connected) return <p className="stage-note">Starting</p>;
+  // The board says this on its own flaps.
+  if (s.view === 'board' || world.flights.length > 0 || s.mode !== 'live') return null;
 
-  const source = s.status?.sources.find((x) => x.id === 'claude-code');
-  const empty = world.flights.length === 0;
+  const quiet = quietReason(s, world.t);
+  const settled = s.connected && !s.status?.loading;
+  const heading = !settled ? 'Reading sessions' : sourceTrouble(s) ? 'Sessions could not be read' : 'No flights';
 
   return (
-    <>
-      {s.mode === 'live' && empty && s.isLive() && (
-        <div className="stage-note">
-          {s.status?.loading ? (
-            <p>Reading sessions</p>
-          ) : source?.state === 'error' ? (
-            <>
-              <p className="stage-note-strong">Sessions could not be read</p>
-              <p>{source.message ?? 'Claude Code session files are not readable.'}</p>
-            </>
-          ) : (
-            <>
-              <p className="stage-note-strong">No flights</p>
-              <p>{source?.state === 'empty' && source.message ? source.message : 'Agents appear here when Claude Code is running.'}</p>
-            </>
-          )}
-          {!s.status?.loading && (
-            <button className="button" onClick={() => void s.setMode('demo')}>
-              Show the demo day
-            </button>
-          )}
-        </div>
+    <aside className="stage-note" data-rail={s.railOpen}>
+      <p className="stage-note-strong">{heading}</p>
+      {settled && <p>{quiet.note}</p>}
+      {settled && s.isLive() && (
+        <button className="link" onClick={() => void s.setMode('demo')}>
+          Show the demo day
+        </button>
       )}
-    </>
+    </aside>
   );
 }

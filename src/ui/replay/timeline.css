@@ -1,28 +1,3 @@
-/*
- * B612 Mono sets its colon hard against the digit before it, so a time reads
- * "14: 02: 37". This takes the colon alone from B612. It always falls in the
- * same place in a time, so digits still line up.
- */
-@font-face {
-  font-family: 'B612 Colon';
-  font-weight: 400;
-  font-display: block;
-  src: url('../design/fonts/b612-latin-400-normal.woff2') format('woff2');
-  unicode-range: U+3A;
-}
-@font-face {
-  font-family: 'B612 Colon';
-  font-weight: 700;
-  font-display: block;
-  src: url('../design/fonts/b612-latin-700-normal.woff2') format('woff2');
-  unicode-range: U+3A;
-}
-
-.timeline .mono,
-.titlebar-clock.mono {
-  font-family: 'B612 Colon', var(--mono);
-}
-
 /* The timeline: a 56px instrument. Two 24px rows inside 4px of margin. */
 
 .timeline {

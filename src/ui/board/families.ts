@@ -3,6 +3,7 @@
  * read this, so they group and order flights the same way.
  */
 
+import { stateSince } from '../../core/words';
 import type { FlightView, WorldView } from '../../core/world';
 
 /** More calm subagents than this and they are shown as one line. */
@@ -40,7 +41,7 @@ function rank(v: FlightView): number {
  * been held only since the stop began, however long it has been up.
  */
 export function shownSince(v: FlightView, stop: WorldView['groundStop']): number {
-  return v.status === 'airborne' && v.groundStopped && stop ? Math.max(v.statusSince, stop.since) : v.statusSince;
+  return v.status === 'airborne' && v.groundStopped && stop ? Math.max(v.statusSince, stop.since) : stateSince(v);
 }
 
 /** Callsigns in launch order: A..Z come before AA. */

@@ -176,9 +176,9 @@ async function demoPass() {
     }, target);
     const save = () => page.evaluate(() => window.radar.saveFile('../../clip.mp4', new Uint8Array([1, 2, 3])));
     const cancelled = await save();
-    check('cancelling the save dialog writes nothing', cancelled === false && !fs.existsSync(target));
+    check('cancelling the save dialog writes nothing', cancelled === null && !fs.existsSync(target));
     const saved = await save();
-    check('saving writes the chosen file', saved === true && same([...fs.readFileSync(target)], [1, 2, 3]));
+    check('saving writes the chosen file', saved === 'saved clip.mp4' && same([...fs.readFileSync(target)], [1, 2, 3]));
 
     check('page has no errors', errors.length === 0, [...new Set(errors)].slice(0, 5).join(' | '));
     const remote = requests.filter((url) => !/^(file|blob|data):/.test(url));

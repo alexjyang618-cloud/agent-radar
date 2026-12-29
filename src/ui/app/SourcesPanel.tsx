@@ -64,6 +64,7 @@ export function SourcesPanel({ onClose }: { onClose: () => void }) {
 
   return (
     <aside ref={ref} className="sources" aria-label="Sources">
+      <button className="close" aria-label="Close" onClick={onClose} />
       <section className="sources-section">
         <h2 className="sources-heading">Data</h2>
         {s.mode === 'demo' ? (

@@ -57,6 +57,11 @@
   color: var(--ink-0);
 }
 
+.board-header .link {
+  font-size: inherit;
+  line-height: inherit;
+}
+
 .board-controls {
   display: flex;
   align-self: stretch;

@@ -7,7 +7,7 @@
  * the two at random times.
  */
 
-import { TUNING, flightAt, type FlightRecord, type FlightStatus, type History } from '../world';
+import { TUNING, flightAt, quietDeadline, type FlightRecord, type FlightStatus, type History } from '../world';
 
 export interface Segment {
   from: number;
@@ -67,10 +67,6 @@ function build(h: History, rec: FlightRecord): Segment[] {
   // Everything that counts as "heard" for this flight, in time order.
   const anchors: number[] = [];
   collectAnchors(h, rec, 0, anchors);
-  for (const g of h.groundStops) {
-    anchors.push(g.t0, g.t1 ?? g.until ?? g.t0 + TUNING.groundStopMaxMs);
-    cuts.add(g.t0);
-  }
   anchors.sort((a, b) => a - b);
 
   const horizon = TUNING.lostAfterBusyMs * 3;
@@ -81,8 +77,9 @@ function build(h: History, rec: FlightRecord): Segment[] {
     if (i > 0 && a - anchors[i - 1]! > TUNING.lostAfterQuietMs) cuts.add(a);
     // A short gap cannot hold a silence long enough to matter.
     if (next - a <= TUNING.lostAfterQuietMs) continue;
-    cuts.add(a + TUNING.lostAfterQuietMs + 1);
-    cuts.add(a + TUNING.lostAfterBusyMs + 1);
+    // A rate limit pauses the silence clock, so the deadlines come from the same sum the states use.
+    cuts.add(quietDeadline(h, a, TUNING.lostAfterQuietMs) + 1);
+    cuts.add(quietDeadline(h, a, TUNING.lostAfterBusyMs) + 1);
     cuts.add(a + TUNING.holdAbandonedMs + 1);
     // Inside a long gap the limit also moves when a running tool stops counting.
     for (let k = rec.work.length - 1; k >= 0; k--) {

@@ -29,14 +29,6 @@ export function ToMark() {
   );
 }
 
-export function CloseMark() {
-  return (
-    <svg className="mark" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-      <path d="M1 1l10 10M11 1L1 11" stroke="currentColor" />
-    </svg>
-  );
-}
-
 /** Points right when shut, down when open. */
 export function FoldMark({ open }: { open: boolean }) {
   return (

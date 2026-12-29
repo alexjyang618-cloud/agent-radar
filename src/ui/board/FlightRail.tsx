@@ -5,7 +5,7 @@ import { elapsedShort, fuelText, groundStopSentence, placeWords, statusSentence,
 import { store, useStore, useWorld } from '../app/store';
 import './rail.css';
 import { shownSince } from './families';
-import { CloseMark, FailMark, FoldMark, FuelScale, HoldMark, StripsMark, ToMark } from './marks';
+import { FailMark, FoldMark, FuelScale, HoldMark, StripsMark, ToMark } from './marks';
 import { quietReason, sourceTrouble } from './quiet';
 import { stepSelection, stripItems, type StripItem } from './strips';
 
@@ -61,9 +61,7 @@ export function FlightRail() {
     <aside className="rail" aria-label="Flights" data-open={s.railOpen} inert={!s.railOpen}>
       <header className="rail-header">
         <h2>Flights</h2>
-        <button className="close" onClick={() => s.setRailOpen(false)} aria-label="Close the flight list" title="Close the flight list">
-          <CloseMark />
-        </button>
+        <button className="close" onClick={() => s.setRailOpen(false)} aria-label="Close the flight list" title="Close the flight list" />
       </header>
       {trouble && <p className="rail-note">{trouble}</p>}
       {world.groundStop && (

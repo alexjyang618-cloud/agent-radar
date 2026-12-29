@@ -7,7 +7,7 @@ import { DRUMS, FLAP_MS, GLYPHS, SETTLE_MS, advance, aim, atRest, createCell, di
 import { layoutBoard } from '../src/ui/board/layout';
 import { flightLog } from '../src/ui/board/log';
 import { openCalls } from '../src/ui/board/blocked';
-import { keepPlaces, layOut, pageRows } from '../src/ui/board/slots';
+import { keepPlaces, layOut, pageRows, untidy } from '../src/ui/board/slots';
 import { quietReason } from '../src/ui/board/quiet';
 import { INK, PLACE_HOLD_MS, boardRows, paginate, shortHost, steadyPlaces, type BoardRow, type HeldPlace } from '../src/ui/board/rows';
 import { stepSelection, stripItems } from '../src/ui/board/strips';
@@ -100,7 +100,7 @@ describe('board rows', () => {
     const w = world([...up('a'), ...up('b'), ...up('c'), fail('b', 10), hold('c', 20, 'inferred')]);
     const { urgent, rest } = boardRows(w);
     expect(urgent.map((r) => r.flight)).toEqual(['c', 'b']);
-    expect(urgent[0]).toMatchObject({ ink: INK.amber, cells: { status: 'HOLDING', remarks: 'LIKELY PERMISSION' } });
+    expect(urgent[0]).toMatchObject({ ink: INK.amber, cells: { status: '~HOLDING', remarks: 'LIKELY PERMISSION' } });
     expect(urgent[1]).toMatchObject({ ink: INK.red, cells: { status: 'DIVERTED', remarks: 'SERVER ERROR' } });
     expect(rest.map((r) => r.flight)).toEqual(['a']);
   });
@@ -174,6 +174,12 @@ describe('rows that keep their place', () => {
   it('moves at once for a flight that needs the top, and closes up', () => {
     const plan = keepPlaces(layOut(set('', 'abcd'), 6), set('', 'acd'));
     expect(show(keepPlaces(plan, set('d', 'ac')), set('d', 'ac'))).toEqual(['dac']);
+  });
+  it('knows when a page wants tidying', () => {
+    const plan = layOut(set('d', 'abc'), 6);
+    expect(untidy(plan, new Set(['d']))).toBe(false);
+    expect(untidy(layOut(set('de', 'a'), 6), new Set(['e']))).toBe(true);
+    expect(untidy(keepPlaces(plan, set('d', 'ac')), new Set(['d']))).toBe(true);
   });
   it('leaves an answered flight where it is', () => {
     const plan = layOut(set('d', 'abc'), 6);

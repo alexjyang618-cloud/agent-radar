@@ -98,7 +98,7 @@ function swarmRow(family: Family, head: string, world: WorldView, block: string)
       fuel: '',
       status: flying.length > 0 ? statusWord(flying[0]!) : 'RETURNED',
       remarks: `${all.length} SUBAGENTS`,
-      age: elapsedShort(world.t - departed),
+      age: elapsedShort(world.t - (flying[0]?.groundStopped && world.groundStop ? Math.max(departed, world.groundStop.since) : departed)),
     },
     ink: flying.length > 0 ? INK.bright : INK.quiet,
     detailInk: flying.length > 0 ? INK.plain : INK.quiet,

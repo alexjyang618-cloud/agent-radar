@@ -9,15 +9,15 @@ export function StageNotice() {
   const s = useStore();
   const world = useWorld(1);
 
-  // The board says this on its own flaps.
-  if (s.view === 'board' || world.flights.length > 0 || s.mode !== 'live') return null;
+  // The board says this on its own flaps, and the open flight list in its own words.
+  if (s.view === 'board' || s.railOpen || world.flights.length > 0 || s.mode !== 'live') return null;
 
   const quiet = quietReason(s, world.t);
   const settled = s.connected && !s.status?.loading;
   const heading = !settled ? 'Reading sessions' : sourceTrouble(s) ? 'Sessions could not be read' : 'No flights';
 
   return (
-    <aside className="stage-note" data-rail={s.railOpen}>
+    <aside className="stage-note">
       <p className="stage-note-strong">{heading}</p>
       {settled && <p>{quiet.note}</p>}
       {settled && s.isLive() && (

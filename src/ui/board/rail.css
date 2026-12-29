@@ -315,3 +315,10 @@
 .rail-tab-failed {
   color: var(--red);
 }
+
+/* Offered only when the list is empty. Aligned with the note above it. */
+.rail-demo {
+  margin: 0 var(--s-4);
+  justify-self: start;
+  align-self: start;
+}

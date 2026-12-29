@@ -292,13 +292,16 @@ function nextFlightNumber(h: History, key: string): number {
   return n;
 }
 
+// I and O are left out, as on aircraft registrations: alone they read as 1 and 0.
+const SUFFIX = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+
 function suffixLetters(index: number): string {
-  // 0 -> A, 25 -> Z, 26 -> AA
+  // 0 -> A, 23 -> Z, 24 -> AA
   let s = '';
   let n = index;
   do {
-    s = String.fromCharCode(65 + (n % 26)) + s;
-    n = Math.floor(n / 26) - 1;
+    s = SUFFIX.charAt(n % SUFFIX.length) + s;
+    n = Math.floor(n / SUFFIX.length) - 1;
   } while (n >= 0);
   return s;
 }

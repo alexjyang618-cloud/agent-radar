@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { dayName, dayStart } from '../../core/timeline/ruler';
 import { clockTimeSeconds } from '../../core/words';
 import { chrome } from './bridge';
 import { SourcesPanel } from './SourcesPanel';
-import { useStore, useTick, useWorld, type View } from './store';
+import { store, useStore, useWorld, type View } from './store';
 
 const VIEWS: Array<{ id: View; label: string; key: string }> = [
   { id: 'map', label: 'Map', key: 'M' },
@@ -17,8 +17,6 @@ const VIEWS: Array<{ id: View; label: string; key: string }> = [
 export function TitleBar() {
   const s = useStore();
   const world = useWorld(1);
-  // Fast replay skips seconds, so its clock is refreshed more often.
-  useTick(s.replay?.playing ? 10 : 1);
   const [full, setFull] = useState(false);
   useEffect(() => chrome.onFullScreen(setFull), []);
   const { holding, diverted, lost, airborne } = world.counts;
@@ -63,7 +61,12 @@ export function TitleBar() {
         {diverted > 0 && <span className="count count-red">{diverted} DIVERTED</span>}
         {/* Lost contact is a guess, so it is not shown in red. */}
         {lost > 0 && <span className="count">~{lost} NO CONTACT</span>}
-        <span className="count count-airborne">{airborne} AIRBORNE</span>
+        {/* Under a rate limit nothing is flying on: say that, not "airborne". */}
+        {world.groundStop ? (
+          <span className="count count-stop">RATE LIMIT</span>
+        ) : (
+          <span className="count count-airborne">{airborne} AIRBORNE</span>
+        )}
       </div>
 
       <div className="titlebar-mode" role="group" aria-label="Data">
@@ -90,10 +93,29 @@ export function TitleBar() {
             REPLAY{dayStart(s.now()) === dayStart(Date.now()) ? '' : ` ${dayName(s.now())}`}
           </span>
         )}
-        {clockTimeSeconds(s.now())}
+        <ClockText />
       </time>
 
       {sourcesOpen && <SourcesPanel onClose={closeSources} />}
     </header>
   );
+}
+
+/**
+ * The time, written on the frame it changes. The timeline's clock does the
+ * same, so the two never show different seconds.
+ */
+function ClockText() {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    let raf = 0;
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      const text = clockTimeSeconds(store.now());
+      if (ref.current && ref.current.textContent !== text) ref.current.textContent = text;
+    };
+    tick();
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  return <span ref={ref} />;
 }

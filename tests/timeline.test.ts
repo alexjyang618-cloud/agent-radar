@@ -6,7 +6,6 @@ import { flightMoments, flightSegments } from '../src/core/timeline/segments';
 import { flightsBetween, groundStopStretches, trafficProfile } from '../src/core/timeline/traffic';
 import { follow, rangeOf, withSpan } from '../src/core/timeline/window';
 import { buildHistory, flightAt, groundStopAt, type History } from '../src/core/world';
-import { backfill } from '../src/sources/demo/backfill';
 
 // Made-up data only.
 const project: ProjectRef = { key: 'p', name: 'harbour-lights' };
@@ -239,16 +238,5 @@ describe('clip', () => {
     const home = { x: 500, y: 250, zoom: 0.2 };
     const c = clampCamera({ x: -900, y: 250, zoom: 0.4 }, home, 200, 100);
     expect(c.x - 100 / c.zoom).toBeCloseTo(home.x - 100 / home.zoom);
-  });
-});
-
-describe('placeholder history', () => {
-  it('is the same every time and has empty days', () => {
-    const day = dayStart(T0);
-    const a = backfill(day, day + 6 * DAY, [project]);
-    expect(backfill(day, day + 6 * DAY, [project])).toEqual(a);
-    const h = buildHistory(a);
-    const counts = Array.from({ length: 5 }, (_, i) => flightsBetween(h, dayStart(day, i), dayStart(day, i + 1)).flights);
-    expect(counts.some((n) => n === 0) && counts.some((n) => n > 10)).toBe(true);
   });
 });

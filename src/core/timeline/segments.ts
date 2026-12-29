@@ -14,6 +14,8 @@ export interface Segment {
   /** Exclusive. Infinity for the last stretch. */
   to: number;
   status: FlightStatus;
+  /** A hold that is a guess. Drawn dashed. */
+  likely?: boolean;
 }
 
 interface CacheEntry {
@@ -96,10 +98,11 @@ function build(h: History, rec: FlightRecord): Segment[] {
     const from = times[i]!;
     const view = flightAt(h, rec, from);
     if (!view) continue;
+    const likely = view.status === 'holding' && view.hold?.certainty === 'inferred';
     const last = out[out.length - 1];
-    if (last && last.status === view.status) continue;
+    if (last && last.status === view.status && (last.likely === true) === likely) continue;
     if (last) last.to = from;
-    out.push({ from, to: Infinity, status: view.status });
+    out.push(likely ? { from, to: Infinity, status: view.status, likely } : { from, to: Infinity, status: view.status });
   }
   return out;
 }

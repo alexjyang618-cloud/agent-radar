@@ -191,7 +191,7 @@ export function paintLane(
         ctx.fillRect(a, y, w, 1);
         break;
       case 'holding':
-        paintRacetrack(ctx, a, y + 0.5, w, p.amber);
+        paintRacetrack(ctx, a, y + 0.5, w, p.amber, s.likely === true);
         break;
     }
   }
@@ -208,19 +208,31 @@ export function paintLane(
   ctx.restore();
 }
 
-/** The holding pattern in plan view. Too short to draw as a loop, it is a solid bar. */
-function paintRacetrack(ctx: Canvas2D, x: number, y: number, w: number, colour: string): void {
+/**
+ * The holding pattern in plan view. Too short to draw as a loop, it is a bar.
+ * A guess is hollow or dashed; a certain hold is solid.
+ */
+function paintRacetrack(ctx: Canvas2D, x: number, y: number, w: number, colour: string, likely: boolean): void {
   if (w < 12) {
-    ctx.fillStyle = colour;
-    ctx.fillRect(x, y - 3.5, Math.max(2, w), 7);
+    const width = Math.max(2, w);
+    if (likely && width >= 4) {
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, y - 3, width - 1, 6);
+    } else {
+      ctx.fillStyle = colour;
+      ctx.fillRect(x, y - 3.5, width, 7);
+    }
     return;
   }
   const r = 3;
   ctx.strokeStyle = colour;
   ctx.lineWidth = 1.5;
+  if (likely) ctx.setLineDash([3, 3]);
   ctx.beginPath();
   ctx.arc(x + r + 1, y, r, Math.PI / 2, (Math.PI * 3) / 2);
   ctx.arc(x + w - r - 1, y, r, -Math.PI / 2, Math.PI / 2);
   ctx.closePath();
   ctx.stroke();
+  if (likely) ctx.setLineDash([]);
 }

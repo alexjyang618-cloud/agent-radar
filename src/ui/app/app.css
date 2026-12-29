@@ -87,10 +87,22 @@
   white-space: nowrap;
 }
 
+/* Counts that do not fit wrap onto a second line, which is out of sight. So a
+   count is shown whole or not at all, and what needs you goes last. */
 .titlebar > .titlebar-counts {
-  flex-shrink: 1;
+  flex: 0 1 auto;
   min-width: 0;
+  height: calc(var(--titlebar-h) - 1px);
+  flex-wrap: wrap;
+  align-content: flex-start;
+  justify-content: flex-end;
   overflow: hidden;
+}
+
+.titlebar-counts .count {
+  display: flex;
+  align-items: center;
+  height: calc(var(--titlebar-h) - 1px);
 }
 
 @media (max-width: 1099px) {
@@ -152,6 +164,11 @@
 
 .count-red {
   color: var(--red);
+}
+
+.count-stop {
+  color: var(--ivory-0);
+  font-weight: 700;
 }
 
 .titlebar-mode {
@@ -291,6 +308,8 @@
 /* --------------------------------------------------------------- sources -- */
 
 .sources {
+  /* The bar's children do not wrap; this panel's text must. */
+  white-space: normal;
   position: absolute;
   z-index: 30;
   top: calc(var(--titlebar-h) - 1px);
@@ -376,28 +395,22 @@
 
 /* ---------------------------------------------------------- stage notes -- */
 
-/* Set in the chart's lower-left margin, opposite the title block. */
+/* Printed on the chart itself, inside the neatline, when the flight list is
+   shut. With the list open, the list says it. No box. */
 .stage-note {
   position: absolute;
   z-index: 5;
-  left: var(--s-8);
-  bottom: var(--s-8);
+  left: var(--s-12);
+  bottom: calc(var(--s-12) + var(--s-8));
   display: grid;
   justify-items: start;
   gap: var(--s-1);
-  width: 304px;
+  max-width: 320px;
   margin: 0;
-  padding: var(--s-4);
-  background: var(--ink-1);
-  border: 1px solid var(--rule-1);
   color: var(--ivory-1);
   font-size: var(--t-12);
   line-height: var(--lh-12);
   text-align: left;
-}
-
-.stage-note[data-rail='true'] {
-  left: calc(var(--rail-w) + var(--s-8));
 }
 
 .stage-note p {

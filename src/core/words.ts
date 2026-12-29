@@ -19,8 +19,9 @@ export function statusWord(v: FlightView): string {
     case 'lost':
       return '~NO CONTACT';
     case 'airborne':
-      // Caught by a rate limit: it is neither working nor waiting on the user.
-      return v.groundStopped ? 'HELD' : 'EN ROUTE';
+      // Caught by a rate limit: neither working nor waiting on the user. Not
+      // "held", which reads too much like a hold that needs an answer.
+      return v.groundStopped ? 'RATE LIMIT' : 'EN ROUTE';
     case 'parked':
       if (v.neverDeparted) return 'AT GATE';
       if (v.returned) return 'RETURNED';

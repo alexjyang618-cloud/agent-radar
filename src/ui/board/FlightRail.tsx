@@ -71,7 +71,14 @@ export function FlightRail() {
         </div>
       )}
       {quiet ? (
-        <p className="rail-note">{quiet.sentence}</p>
+        <>
+          <p className="rail-note">{quiet.sentence}</p>
+          {s.mode === 'live' && s.isLive() && s.connected && !s.status?.loading && (
+            <button className="link rail-demo" onClick={() => void s.setMode('demo')}>
+              Show the demo day
+            </button>
+          )}
+        </>
       ) : (
         <div className="rail-list" ref={list}>
           {items.map((item) => (

@@ -510,7 +510,12 @@ export function applyEvent(h: History, e: RadarEvent): void {
       touchPlace(h, e.place, e.t);
       const spawns = e.spawns === true;
       insertByTime(rec.track, { t: e.t, place: e.place, tool: e.tool, id: e.id, spawns });
-      rec.work.push({ id: e.id, tool: e.tool, place: e.place, t0: e.t, spawns });
+      // Kept in start order (queries search it), even if two sources interleave.
+      const item: WorkItem = { id: e.id, tool: e.tool, place: e.place, t0: e.t, spawns };
+      let at = rec.work.length;
+      while (at > 0 && rec.work[at - 1]!.t0 > e.t) at--;
+      if (at === rec.work.length) rec.work.push(item);
+      else rec.work.splice(at, 0, item);
       return;
     }
     case 'work-end': {

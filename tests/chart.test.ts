@@ -3,6 +3,7 @@ import { ALTERNATES, assignSites, fieldFor, geography, sitePoint, SITES, type Si
 import { PLAIN } from '../src/core/names';
 import type { Canvas2D } from '../src/ui/map/api';
 import { layoutAirportLabels } from '../src/ui/map/fields';
+import { spotOffset, swing } from '../src/ui/map/blocks';
 import { FOOT, homeCamera, MARGIN, symbolScale } from '../src/ui/map/view';
 import { ROSE } from '../src/core/chart/features';
 import type { Airport } from '../src/core/world';
@@ -79,5 +80,18 @@ describe('chart', () => {
       }
     }
     expect(bad).toEqual([]);
+  });
+
+  it('takes a data block round its aircraft, never across it', () => {
+    const [w, h, r] = [62, 42, 14];
+    for (let from = 0; from < 24; from++) for (let to = 0; to < 24; to++) {
+      const a = spotOffset(from, r, w, h);
+      const b = spotOffset(to, r, w, h);
+      for (let f = 0; f <= 1; f += 0.05) {
+        const p = swing(a, b, f, r * 0.8, w, h);
+        const inside = p.x < r * 0.45 && p.x + w > -r * 0.45 && p.y < r * 0.45 && p.y + h > -r * 0.45;
+        expect(inside, `${from} to ${to} at ${f.toFixed(2)}`).toBe(false);
+      }
+    }
   });
 });

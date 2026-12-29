@@ -111,7 +111,7 @@ export function drawLabel(ctx: Canvas2D, v: View, c: Palette, l: AirportLabel): 
   print(ctx, v, c, l.code, v.ox + l.codeBox.x, v.oy + l.codeBox.y + 12);
   if (!l.nameBox) return;
   ctx.font = NAME;
-  ctx.fillStyle = c.ivory2;
+  ctx.fillStyle = c.ivory1;
   print(ctx, v, c, l.name, v.ox + l.nameBox.x, v.oy + l.nameBox.y + 11);
 }
 

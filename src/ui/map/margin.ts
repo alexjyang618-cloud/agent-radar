@@ -1,13 +1,13 @@
 /** The paper edge: neatline, degree labels, title, scale, ground stop band. */
 
 import { GRID } from '../../core/chart';
-import { clockTime } from '../../core/words';
+import { groundStopSentence } from '../../core/words';
 import type { WorldView } from '../../core/world';
 import type { Canvas2D } from './api';
 import { textWidth } from './labels';
 import { mono, sans, type Palette } from './palette';
 import { graticule } from './print';
-import { FOOT, MARGIN, type View } from './view';
+import { MARGIN, type View } from './view';
 
 const LADDER = 4;
 
@@ -19,23 +19,20 @@ function degrees(value: number, positive: string, negative: string): string {
   return m === 0 ? `${d}°${side}` : `${d}°${String(m).padStart(2, '0')}'`;
 }
 
-export function drawMargin(ctx: Canvas2D, v: View, c: Palette): void {
+export function drawMargin(ctx: Canvas2D, v: View, c: Palette, corner = 0): void {
   const { left, top, right, bottom } = v;
   if (right - left < 80 || bottom - top < 80) return;
   const l = Math.round(left);
   const t = Math.round(top);
   const r = Math.round(right);
   const b = Math.round(bottom);
-  const x0 = l - MARGIN;
-  const y0 = t - MARGIN;
-  const x1 = r + MARGIN;
-  const y1 = b + FOOT;
 
+  // Bare paper all the way out, so no loose chart ever shows beside a moving panel.
   ctx.fillStyle = c.ink0;
-  ctx.fillRect(x0, y0, x1 - x0, MARGIN);
-  ctx.fillRect(x0, b, x1 - x0, y1 - b);
-  ctx.fillRect(x0, t, MARGIN, b - t);
-  ctx.fillRect(r, t, MARGIN, b - t);
+  ctx.fillRect(0, 0, v.width, t);
+  ctx.fillRect(0, b, v.width, v.height - b);
+  ctx.fillRect(0, t, l, b - t);
+  ctx.fillRect(r, t, v.width - r, b - t);
 
   const { step, tick } = graticule(v.zoom);
   const xOf = (lon: number) => v.ox + GRID.xOf(lon) * v.zoom;
@@ -79,7 +76,7 @@ export function drawMargin(ctx: Canvas2D, v: View, c: Palette): void {
     if (x > r - 24) break;
     if (x < l + 24) continue;
     const text = degrees(i * step, 'E', 'W');
-    ctx.fillText(text, x, t - gap + 0.5);
+    if (x > corner + 24) ctx.fillText(text, x, t - gap + 0.5);
     ctx.fillText(text, x, b + gap + 0.5);
   }
   for (let j = Math.ceil(GRID.latAt((b - v.oy) / v.zoom) / step); ; j++) {
@@ -151,8 +148,9 @@ export function drawTitle(ctx: Canvas2D, v: View, c: Palette, demo: boolean): vo
 export const BAND = 32;
 
 export function drawGroundStop(ctx: Canvas2D, v: View, c: Palette, stop: NonNullable<WorldView['groundStop']>): void {
+  // In the paper above the chart, which has moved down to make room.
   const x = Math.round(v.left);
-  const y = Math.round(v.top);
+  const y = Math.round(v.top) - MARGIN - BAND;
   const w = Math.round(v.right) - x;
   ctx.fillStyle = c.ink1;
   ctx.fillRect(x, y, w, BAND);
@@ -165,11 +163,7 @@ export function drawGroundStop(ctx: Canvas2D, v: View, c: Palette, stop: NonNull
   const title = 'GROUND STOP';
   const tw = textWidth(ctx, mono(14, true), title);
   ctx.fillText(title, x + 16, y + BAND / 2 + 1);
-  const since = clockTime(stop.since);
-  const full =
-    stop.until !== undefined
-      ? `Rate limit hit at ${since}. Resets at ${clockTime(stop.until)}.`
-      : `Rate limit hit at ${since}. No reset time given. Likely still on.`;
+  const full = groundStopSentence(stop);
   ctx.font = sans(12);
   ctx.fillStyle = c.ivory1;
   if (tw + 48 + textWidth(ctx, sans(12), full) < w) ctx.fillText(full, x + 32 + tw, y + BAND / 2 + 1);

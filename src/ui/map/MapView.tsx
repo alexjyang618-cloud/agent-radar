@@ -1,15 +1,20 @@
 import { useEffect, useRef } from 'react';
 import { PLAIN } from '../../core/names';
+import { groundStopAt } from '../../core/world';
 import { store } from '../app/store';
 import type { Camera } from './api';
-import { CameraRig, type Size } from './camera';
-import { clampCamera, createChartRenderer, homeCamera } from './renderer';
+import { CameraRig, Slide, type Size } from './camera';
+import { BAND } from './margin';
+import { createChartRenderer } from './renderer';
+import { clampCamera, homeWithin } from './view';
 import './map.css';
 
 /** A drag shorter than this is a click. */
 const SLOP = 4;
 /** Zoom used when following from far out. */
 const FOLLOW_ZOOM = 1.6;
+/** The closed Flights tab stands in the corner; the chart starts below it. */
+const TAB = { top: 20, width: 150 } as const;
 
 const cssNumber = (name: string): number => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
 const cssMs = (name: string): number => {
@@ -28,7 +33,18 @@ function run(canvas: HTMLCanvasElement): () => void {
   const slide = cssMs('--dur-2');
 
   const size: Size = { width: 0, height: 0 };
-  const inset = { left: store.railOpen ? rail : 0, right: store.selected ? panel : 0, top: 0, bottom: 0 };
+  /** What the chart is to be framed within, once everything has finished sliding. */
+  const target = () => ({
+    left: store.railOpen ? rail : 0,
+    right: store.selected ? panel : 0,
+    top: (store.railOpen ? 0 : TAB.top) + (grounded ? BAND : 0),
+    bottom: 0,
+  });
+  let grounded = false;
+  const first = target();
+  const slides = { left: new Slide(first.left, slide), right: new Slide(first.right, slide), top: new Slide(first.top, slide) };
+  /** What is drawn now. The renderer makes room for the ground stop band itself, so that clips get it too. */
+  const inset = { ...first };
   let dpr = 1;
   let atHome = true;
   let hovered: string | null = null;
@@ -39,11 +55,7 @@ function run(canvas: HTMLCanvasElement): () => void {
   let epoch = store.epoch;
 
   /** The whole chart, framed in the part of the window no panel covers. */
-  const home = (): Camera => {
-    const left = store.railOpen ? rail : 0;
-    const cam = homeCamera(size.width - left, size.height);
-    return { ...cam, x: cam.x - left / 2 / cam.zoom };
-  };
+  const home = (): Camera => homeWithin(size.width, size.height, target());
 
   /**
    * The camera moved just enough that the selected flight is clear of both
@@ -72,7 +84,7 @@ function run(canvas: HTMLCanvasElement): () => void {
     dpr = nextDpr;
     canvas.width = Math.round(size.width * dpr);
     canvas.height = Math.round(size.height * dpr);
-    if (atHome) rig.set(clearOf(home()));
+    if (atHome) rig.set(home());
     else rig.now = clampCamera(rig.now, size.width, size.height);
   };
 
@@ -84,22 +96,28 @@ function run(canvas: HTMLCanvasElement): () => void {
     measure();
     if (size.width > 0) {
       rig.instant = reduced.matches;
-      // The neatline slides with the panels.
-      const f = reduced.matches ? 1 : 1 - Math.exp((-dt * 1000 * 4) / slide);
-      const wantLeft = store.railOpen ? rail : 0;
-      const wantRight = store.selected ? panel : 0;
-      inset.left = Math.abs(wantLeft - inset.left) < 0.5 ? wantLeft : inset.left + (wantLeft - inset.left) * f;
-      inset.right = Math.abs(wantRight - inset.right) < 0.5 ? wantRight : inset.right + (wantRight - inset.right) * f;
+      const t = store.now();
+      const stop = groundStopAt(store.history, t) !== null;
+      if (stop !== grounded) {
+        grounded = stop;
+        if (atHome) rig.goTo(home(), at, slide);
+      }
+      // The neatline slides with the panels: same time, same curve.
+      const want = target();
+      for (const side of ['left', 'right', 'top'] as const) {
+        const to = side === 'top' && grounded ? want.top - BAND : want[side];
+        slides[side].go(to, at);
+        inset[side] = reduced.matches ? to : slides[side].at(at);
+      }
 
       if (store.epoch !== epoch) {
         epoch = store.epoch;
         hovered = null;
       }
-      const t = store.now();
       if (store.following && store.selected) {
         atHome = false;
         const p = chart.locate(store.history, store.selected, t);
-        if (p) rig.follow(p.x, p.y, { px: (size.width + wantLeft - wantRight) / 2, py: size.height / 2 }, dt, size);
+        if (p) rig.follow(p.x, p.y, { px: (size.width + want.left - want.right) / 2, py: (size.height + want.top) / 2 }, dt, size);
       }
       rig.step(at, dt, size);
 
@@ -116,6 +134,8 @@ function run(canvas: HTMLCanvasElement): () => void {
         selected: store.selected,
         hovered,
         inset,
+        corner: store.railOpen ? 0 : TAB.width,
+        viewT: at,
         live: store.isLive(),
         still: reduced.matches,
       });
@@ -270,10 +290,10 @@ function run(canvas: HTMLCanvasElement): () => void {
     railOpen = store.railOpen;
     selected = store.selected;
     if (size.width === 0 || store.following) return;
-    if (atHome) rig.goTo(clearOf(home()), now, slide * 1.6);
-    else if (selected && !rig.moving) {
+    if (atHome) rig.goTo(home(), now, slide);
+    else if (selected) {
       const to = clearOf(rig.now);
-      if (to !== rig.now) rig.goTo(to, now, slide * 1.6);
+      if (to !== rig.now) rig.goTo(to, now, slide * 2);
     }
   });
 

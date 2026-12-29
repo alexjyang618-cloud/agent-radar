@@ -44,6 +44,8 @@ export const FLY = {
   radius: 24,
   /** Working speed, chart units a second. Turns are flown at this. */
   speed: 18,
+  /** Seconds to fly once round while waiting or working, whatever the radius. */
+  lap: 18,
   /** Fast aircraft turn wider so that they never turn quicker than this (rad/s). */
   turnRate: 0.85,
   /** Speeding up and slowing down on the straights. */
@@ -218,25 +220,32 @@ export class Builder {
   }
 
   /**
-   * Circle for ever from here. `shift` moves the aircraft that many radians
-   * along the circle over the first laps, by flying faster or slower for a while,
-   * whichever is sooner done, so that several sharing it end up evenly spaced.
+   * Circle for ever from here, easing down to an unhurried lap. `due` gives the
+   * angle round the circle it ought to be at, once it is circling at that
+   * steady rate; it flies a little faster or slower for a while, whichever is
+   * sooner done, to get there.
    */
-  circle(r: number, turn: Turn, shift = 0): Path {
+  circle(r: number, turn: Turn, due?: number): Path {
     const from = this.length;
     const duration = this.time;
-    if (Math.abs(shift) > 0.02) {
-      const gain = Math.min(40, Math.max(this.v * 1.3, r * 1.25)) - this.v;
-      const lose = this.v * 0.4;
-      const ahead = (shift + TAU) % TAU;
+    const steady = (r * TAU) / FLY.lap;
+    // From joining speed to the steady one.
+    const ease = 2;
+    this.phases.push({ t: this.time, s: from, v: this.v, a: (steady - this.v) / ease });
+    let t = this.time + ease;
+    let s = from + ((this.v + steady) / 2) * ease;
+    if (due !== undefined) {
+      const ahead = positive(due + (ease * steady) / r - (s - from) / r);
+      const gain = Math.min(36, Math.max(steady * 1.35, r * 0.75)) - steady;
+      const lose = steady * 0.45;
       const sooner = ahead / gain < (TAU - ahead) / lose;
-      const v = sooner ? this.v + gain : this.v - lose;
+      const v = sooner ? steady + gain : steady - lose;
       const span = sooner ? (ahead * r) / gain : ((TAU - ahead) * r) / lose;
-      this.phases.push({ t: this.time, s: from, v, a: 0 });
-      this.phases.push({ t: this.time + span, s: from + v * span, v: this.v, a: 0 });
-    } else {
-      this.phases.push({ t: this.time, s: from, v: this.v, a: 0 });
+      this.phases.push({ t, s, v, a: 0 });
+      t += span;
+      s += v * span;
     }
+    this.phases.push({ t, s, v: steady, a: 0 });
     this.push(arcFrom(this.at, r, turn, TAU));
     return { ...this.done(from), duration };
   }
@@ -394,8 +403,9 @@ export function flyTo(b: Builder, to: Berth, t0: number): Path {
   rollOut(b);
   approach(b, (turn) => (turn === 1 ? to : null), to.r, null, FLY.speed);
   const at = Math.atan2(b.at.y - to.y, b.at.x - to.x);
-  const due = to.phase + (((t0 / 1000 + b.elapsed) * FLY.speed) / to.r) % TAU;
-  return b.circle(to.r, 1, wrap(due - at));
+  // Every circle takes the same time to fly, so a set of rings turns as one.
+  const due = to.phase + ((((t0 / 1000 + b.elapsed) % FLY.lap) / FLY.lap) * TAU);
+  return b.circle(to.r, 1, due - at);
 }
 
 /** Fly to a point and stop there. */

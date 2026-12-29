@@ -43,8 +43,12 @@ export function viewOf(f: Frame): View {
   };
 }
 
-/** Aircraft shrink faster than the chart's symbols when zoomed out, so traffic stays countable. */
-export const craftScale = (zoom: number): number => Math.min(1.7, Math.max(0.72, 0.8 * Math.pow(zoom / 0.75, 0.6)));
+/**
+ * Aircraft shrink faster than the chart's symbols when zoomed out, so traffic
+ * stays countable. A smaller window shows the whole chart at a smaller zoom, so
+ * this fits them to the window too.
+ */
+export const craftScale = (zoom: number): number => Math.min(1.8, Math.max(0.66, Math.pow(zoom / 0.9, 0.72)));
 
 /** A subagent beside its parent: an escort from afar, nearly full size close up. */
 export const escortScale = (zoom: number): number => 0.6 + 0.24 * Math.min(1, Math.max(0, (zoom - 0.8) / 1.4));
@@ -53,6 +57,12 @@ export const symbolScale = (zoom: number): number => Math.min(1.7, Math.max(0.84
 
 export function toChart(c: Camera, width: number, height: number, px: number, py: number): { x: number; y: number } {
   return { x: c.x + (px - width / 2) / c.zoom, y: c.y + (py - height / 2) / c.zoom };
+}
+
+/** The whole chart, framed in the part of the window no panel covers. */
+export function homeWithin(width: number, height: number, inset: { left: number; right: number; top: number; bottom: number }): Camera {
+  const cam = homeCamera(width - inset.left - inset.right, height - inset.top - inset.bottom);
+  return { ...cam, x: cam.x - (inset.left - inset.right) / 2 / cam.zoom, y: cam.y - (inset.top - inset.bottom) / 2 / cam.zoom };
 }
 
 export function homeCamera(width: number, height: number): Camera {

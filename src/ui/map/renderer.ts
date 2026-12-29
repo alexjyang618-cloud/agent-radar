@@ -6,7 +6,7 @@ import { elapsed, elapsedShort, fuelText, statusWord } from '../../core/words';
 import { airportIdForPlace, flightAt, TUNING, worldAt, type Airport, type FlightView, type History, type WorldView } from '../../core/world';
 import type { Naming } from '../../core/names';
 import type { Camera, Canvas2D, ChartRenderer, Frame, Located } from './api';
-import { BlockLayouts, crowded, MARK_MS, sideTowards, spotOffset, type BlockItem, type Scene } from './blocks';
+import { BlockLayouts, crowded, MARK_MS, sideTowards, spotOffset, swing, type BlockItem, type Scene } from './blocks';
 import { drawFields, drawLabel, layoutAirportLabels, print, type AirportLabel } from './fields';
 import { Occupied, textWidth, type Box } from './labels';
 import { BAND, drawGroundStop, drawMargin, drawTitle } from './margin';
@@ -46,6 +46,9 @@ interface Hit {
   r: number;
   block?: { x: number; y: number; w: number; h: number };
 }
+
+/** Radius a block keeps clear of: the aircraft, or the corner marks round a selected one. */
+const clearance = (length: number, selected: boolean): number => (selected ? Math.max(15, length * 0.72) + 3 : length / 2);
 
 const smooth = (f: number): number => {
   const x = Math.min(1, Math.max(0, f));
@@ -121,7 +124,8 @@ class Renderer implements ChartRenderer {
     this.live = f.live === true;
     motion.frame(t);
     const world = worldAt(history, t);
-    const blocksIn = world.groundStop ? { ...v, top: v.top + BAND } : v;
+    // The chart gives way to the ground stop band rather than running under it.
+    if (world.groundStop) v.top += Math.round(BAND * smooth((t - world.groundStop.since) / 240));
     this.measure = ctx;
     if (this.worldsOf !== history) {
       this.worldsOf = history;
@@ -158,13 +162,13 @@ class Renderer implements ChartRenderer {
 
     if (selected) this.drawFamily(ctx, v, craft, selected.key, selected.parent, motion, t);
     this.drawTrails(ctx, v, craft, motion, t, f);
-    this.drawHolds(ctx, v, craft, motion, t, f.still === true);
+    this.drawHolds(ctx, v, craft, motion, t, f.still === true, f.viewT ?? t);
     this.drawCraft(ctx, v, craft, f, selected !== undefined ? family : null);
     this.drawCovered(ctx, v, craft, world.airports, f);
-    this.drawBlocks(ctx, blocksIn, craft, f, motion);
+    this.drawBlocks(ctx, v, craft, f, motion);
 
+    drawMargin(ctx, v, this.c, f.corner);
     if (world.groundStop) drawGroundStop(ctx, v, this.c, world.groundStop);
-    drawMargin(ctx, v, this.c);
     drawTitle(ctx, v, this.c, isDemo(history));
   }
 
@@ -311,7 +315,7 @@ class Renderer implements ChartRenderer {
     ctx.globalAlpha = 1;
   }
 
-  private drawHolds(ctx: Canvas2D, v: View, craft: Craft[], motion: Motion, t: number, still: boolean): void {
+  private drawHolds(ctx: Canvas2D, v: View, craft: Craft[], motion: Motion, t: number, still: boolean, viewT: number): void {
     const { c } = this;
     ctx.strokeStyle = c.amber;
     for (const x of craft) {
@@ -336,7 +340,7 @@ class Renderer implements ChartRenderer {
       // The range ring: drawn from the centre of the hold outwards, slowly.
       const inner = 24;
       const outer = Math.max(104, 62 * v.zoom);
-      const wave = still ? [0.45] : [((since / RING_MS) % 1 + 1) % 1, ((since / RING_MS + 0.5) % 1 + 1) % 1];
+      const wave = still ? [0.45] : [(viewT / RING_MS) % 1, (viewT / RING_MS + 0.5) % 1];
       for (const w of wave) {
         ctx.lineWidth = 1.75;
         ctx.globalAlpha = x.alpha * smooth(since / 700) * Math.min(1, w * 6) * (1 - w) ** 0.8;
@@ -362,11 +366,10 @@ class Renderer implements ChartRenderer {
       ctx.beginPath();
       traceAircraft(ctx, shape, x.x, x.y, p.heading, p.bank, x.size);
       if (view.status === 'lost') {
+        // Hollow: only where it was last seen. Unbroken, or at this size it is specks.
         ctx.strokeStyle = c.ivory2;
         ctx.lineWidth = 1;
-        ctx.setLineDash([2.5, 2]);
         ctx.stroke();
-        ctx.setLineDash([]);
       } else {
         const parked = view.status === 'parked' && p.still;
         const quiet = parked || (family !== null && !family.has(view.key));
@@ -433,7 +436,7 @@ class Renderer implements ChartRenderer {
       case 'lost':
         return [
           { text: v.callsign, font: plain, ink: full ? c.ivory1 : c.ivory2 },
-          { text: `~${statusWord(v)} ${elapsedShort(t - v.lastHeardAt)}`, font: plain, ink: c.ivory2 },
+          { text: `~${statusWord(v)} ${elapsedShort(t - v.statusSince)}`, font: plain, ink: c.ivory2 },
         ];
       case 'parked':
         if (p?.still && !full && zoom < 1.9) return [];
@@ -537,14 +540,14 @@ class Renderer implements ChartRenderer {
         if (!p || p.aboard) continue;
         const full = view.key === f.selected || view.key === f.hovered;
         const lines = this.linesFor(view, p, at, airports, naming, full, zoom, false);
-        const r = lengthOf(view, p, zoom) / 2;
+        const r = clearance(lengthOf(view, p, zoom), view.key === f.selected);
         if (lines.length === 0) {
-          items.push({ key: view.key, x: p.x * zoom, y: p.y * zoom, r: r * 0.7, w: 0, h: 0, near: false, first: false, prefer: 0 });
+          items.push({ key: view.key, x: p.x * zoom, y: p.y * zoom, r: r * 0.7, w: 0, h: 0, near: false, rank: 0, prefer: 0 });
           continue;
         }
         const s = this.sizeOf(lines);
         // Lean away from the direction of flight, so the block is not flown over.
-        items.push({ key: view.key, x: p.x * zoom, y: p.y * zoom, r, w: s.w, h: s.h, near: short(lines, view), first: view.status === 'holding' || full, prefer: this.sideFor(history, motion, view, at) });
+        items.push({ key: view.key, x: p.x * zoom, y: p.y * zoom, r, w: s.w, h: s.h, near: short(lines, view), rank: view.status === 'holding' ? 3 : full ? 2 : view.status === 'diverted' ? 1 : 0, prefer: this.sideFor(history, motion, view, at) });
       }
       const sites = sitesFor(history);
       const reach = 9 * k;
@@ -568,15 +571,21 @@ class Renderer implements ChartRenderer {
     for (const x of craft) {
       if (x.lines.length === 0) continue;
       const { w, h } = this.sizeOf(x.lines);
-      const r = x.size / 2;
-      // A swarm's letters are only useful where there is room to read them.
-      if (short(x.lines, x.v) && crowded(to.get(x.v.key))) continue;
-      const b = spotOffset(to.get(x.v.key) ?? x.v.flightNumber % 2, r, w, h, short(x.lines, x.v));
-      const a = spotOffset(from.get(x.v.key) ?? to.get(x.v.key) ?? x.v.flightNumber % 2, r, w, h, short(x.lines, x.v));
+      const r = clearance(x.size, x.v.key === f.selected);
+      // Left out where it would print over another. It fades, and stays put while it does.
+      let toSpot = to.get(x.v.key) ?? x.v.flightNumber % 2;
+      let fromSpot = from.get(x.v.key) ?? toSpot;
+      if (crowded(toSpot) && crowded(fromSpot)) continue;
+      const shown = x.alpha * (crowded(toSpot) ? 1 - mix : crowded(fromSpot) ? mix : 1);
+      if (crowded(toSpot)) toSpot = fromSpot;
+      else if (crowded(fromSpot)) fromSpot = toSpot;
+      const b = spotOffset(toSpot, r, w, h, short(x.lines, x.v));
+      const a = spotOffset(fromSpot, r, w, h, short(x.lines, x.v));
+      const o = swing(a, b, mix, r * 0.8 + 2, w, h);
       if (x.x < v.left - 6 || x.x > v.right + 6 || x.y < v.top - 6 || x.y > v.bottom + 6) continue;
       // Slide along the neatline rather than under it.
-      const wantX = x.x + a.x + (b.x - a.x) * mix;
-      const wantY = x.y + a.y + (b.y - a.y) * mix;
+      const wantX = x.x + o.x;
+      const wantY = x.y + o.y;
       let px = Math.min(v.right - w - 6, Math.max(v.left + 6, wantX));
       let py = Math.min(v.bottom - h - 6, Math.max(v.top + 6, wantY));
       // If that pushed it over its own aircraft, let it slip past on one side.
@@ -599,10 +608,10 @@ class Renderer implements ChartRenderer {
         const dx = nx - x.x;
         const dy = ny - x.y;
         const d = Math.sqrt(dx * dx + dy * dy);
-        const start = r * 0.72;
+        const start = x.v.key === f.selected ? r : x.size * 0.36;
         if (d > start + 3) {
           ctx.strokeStyle = x.lines[0]!.ink;
-          ctx.globalAlpha = x.alpha * 0.55;
+          ctx.globalAlpha = shown * 0.55;
           ctx.lineWidth = 0.75;
           ctx.beginPath();
           ctx.moveTo(x.x + (dx / d) * start, x.y + (dy / d) * start);
@@ -610,7 +619,7 @@ class Renderer implements ChartRenderer {
           ctx.stroke();
         }
       }
-      ctx.globalAlpha = x.alpha;
+      ctx.globalAlpha = shown;
       x.lines.forEach((l, i) => {
         const y = by + i * LINE + 11;
         ctx.font = l.font;

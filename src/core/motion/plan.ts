@@ -145,7 +145,7 @@ const RINGS: ReadonlyArray<readonly [number, number]> = [
   [38, 10],
   [56, 15],
 ];
-const STATION_RADIUS = 20;
+const STATION_RADIUS = 28;
 /** Wide enough for three abreast to be told apart from afar. */
 const SHARED_RADIUS = 30;
 

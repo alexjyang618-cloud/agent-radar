@@ -25,8 +25,8 @@ export interface BlockItem {
   h: number;
   /** A single letter: it stays close to its aircraft or is left out. */
   near: boolean;
-  /** Placed first. */
-  first: boolean;
+  /** Placed in this order, highest first. Lower ones give way, or are left out. */
+  rank: number;
   /** Which side to try before the others, 0..7. */
   prefer: number;
 }
@@ -62,6 +62,31 @@ export function sideTowards(dx: number, dy: number): number {
   return best;
 }
 
+/**
+ * Top left of a block on its way from one spot to another, relative to the
+ * aircraft. It goes round the aircraft, never across it: the direction turns
+ * the short way, and the distance is always enough to clear the circle `r`.
+ */
+export function swing(a: Point, b: Point, mix: number, r: number, w: number, h: number): Point {
+  if (mix <= 0 || (a.x === b.x && a.y === b.y)) return mix <= 0 ? a : b;
+  if (mix >= 1) return b;
+  const hw = w / 2;
+  const hh = h / 2;
+  const clear = (angle: number): number => Math.min((hw + r) / Math.max(1e-6, Math.abs(Math.cos(angle))), (hh + r) / Math.max(1e-6, Math.abs(Math.sin(angle))));
+  const ax = a.x + hw;
+  const ay = a.y + hh;
+  const bx = b.x + hw;
+  const by = b.y + hh;
+  const from = Math.atan2(ay, ax);
+  const to = Math.atan2(by, bx);
+  const turn = Math.atan2(Math.sin(to - from), Math.cos(to - from));
+  const spareA = Math.sqrt(ax * ax + ay * ay) - clear(from);
+  const spareB = Math.sqrt(bx * bx + by * by) - clear(to);
+  const angle = from + turn * mix;
+  const d = clear(angle) + spareA + (spareB - spareA) * mix;
+  return { x: Math.cos(angle) * d - hw, y: Math.sin(angle) * d - hh };
+}
+
 /** Top left of the block for a spot, relative to the aircraft. */
 export function spotOffset(spot: number, r: number, w: number, h: number, near = false): Point {
   const [sx, sy] = SIDES[Math.max(0, spot) % SIDES.length]!;
@@ -77,7 +102,7 @@ function overlap(ax: number, ay: number, aw: number, ah: number, bx: number, by:
   return w > 0 && h > 0 ? w * h : 0;
 }
 
-/** Spot given to a letter with nowhere to go. */
+/** Spot given to a block with nowhere clear to go. */
 const NOWHERE = -1;
 export const crowded = (spot: number | undefined): boolean => spot === NOWHERE;
 
@@ -86,7 +111,14 @@ type Layout = Map<string, number>;
 function settle(before: Layout | null, scene: Scene): Layout {
   const out: Layout = new Map();
   const placed: Array<{ x: number; y: number; w: number; h: number }> = [];
-  const order = [...scene.items].sort((a, b) => Number(b.first) - Number(a.first) || (a.key < b.key ? -1 : 1));
+  /** How much of a block already placed this one would print over. */
+  const covered = (it: BlockItem, spot: number): number => {
+    const o = spotOffset(spot, it.r, it.w, it.h, it.near);
+    let sum = 0;
+    for (const p of placed) sum += overlap(it.x + o.x, it.y + o.y, it.w, it.h, p.x, p.y, p.w, p.h);
+    return sum;
+  };
+  const order = [...scene.items].sort((a, b) => b.rank - a.rank || (a.key < b.key ? -1 : 1));
   for (const it of order) {
     const cost = (spot: number, pad = 3): number => {
       const o = spotOffset(spot, it.r, it.w, it.h, it.near);
@@ -123,7 +155,7 @@ function settle(before: Layout | null, scene: Scene): Layout {
     let least = cost(spot);
     if (least > 0) {
       // Only leave for somewhere clearly better.
-      const margin = had === undefined ? 0 : 30 + least * 0.25;
+      const margin = had === undefined || had === NOWHERE ? 0 : it.rank > 2 ? 4 : 24 + least * 0.2;
       let limit = least - margin;
       const spots = it.near ? SIDES.length : SPOTS;
       for (let k = 0; k < spots; k++) {
@@ -147,7 +179,8 @@ function settle(before: Layout | null, scene: Scene): Layout {
         }
       }
     }
-    if (it.near && least > (had === NOWHERE ? 10 : 50)) {
+    const over = it.near ? least : it.rank > 0 ? 0 : covered(it, spot);
+    if (over > (had === NOWHERE ? 4 : 50)) {
       out.set(it.key, NOWHERE);
       continue;
     }

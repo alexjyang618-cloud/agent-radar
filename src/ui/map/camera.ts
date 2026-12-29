@@ -17,7 +17,40 @@ interface Glide {
   ms: number;
 }
 
-const ease = (f: number): number => 1 - (1 - f) ** 3;
+/** `--ease` from the design tokens, cubic-bezier(0.2, 0, 0, 1), so the chart moves with the panels. */
+export function ease(f: number): number {
+  if (f <= 0) return 0;
+  if (f >= 1) return 1;
+  // Solve x(u) = f by halving; x(u) = 0.6u(1-u)^2 + u^3 only ever rises.
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 22; i++) {
+    const u = (lo + hi) / 2;
+    if (0.6 * u * (1 - u) ** 2 + u ** 3 < f) lo = u;
+    else hi = u;
+  }
+  const u = (lo + hi) / 2;
+  return 3 * u * u * (1 - u) + u ** 3;
+}
+
+/** A length that slides to a new value when told to. */
+export class Slide {
+  private from: number;
+  private start = -Infinity;
+  constructor(private to: number, private readonly ms: number) {
+    this.from = to;
+  }
+  go(to: number, at: number): void {
+    if (to === this.to) return;
+    this.from = this.at(at);
+    this.to = to;
+    this.start = at;
+  }
+  at(now: number): number {
+    const f = (now - this.start) / this.ms;
+    return f >= 1 ? this.to : this.from + (this.to - this.from) * ease(f);
+  }
+}
 
 export class CameraRig {
   now: Camera = { x: 0, y: 0, zoom: 1 };

@@ -43,6 +43,9 @@ export function TitleBar() {
         ))}
       </nav>
 
+      {/* Demo data is marked in the window's own frame, so it is in every view and every screenshot. */}
+      {s.mode === 'demo' && <div className="titlebar-demo mono">DEMO DAY · SCRIPTED TRAFFIC</div>}
+
       <div className="titlebar-drag" />
 
       <div className="titlebar-counts mono" aria-live="polite">

@@ -17,11 +17,6 @@ export function StageNotice() {
 
   return (
     <>
-      {s.mode === 'demo' && (
-        <p className="stage-stamp mono" aria-label="Demo data">
-          DEMO DAY · SCRIPTED TRAFFIC
-        </p>
-      )}
       {s.mode === 'live' && empty && s.isLive() && (
         <div className="stage-note">
           {s.status?.loading ? (

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { dayName, dayStart } from '../../core/timeline/ruler';
 import { clockTimeSeconds } from '../../core/words';
 import { chrome } from './bridge';
@@ -19,12 +19,14 @@ export function TitleBar() {
   const world = useWorld(1);
   // Fast replay skips seconds, so its clock is refreshed more often.
   useTick(s.replay?.playing ? 10 : 1);
+  const [full, setFull] = useState(false);
+  useEffect(() => chrome.onFullScreen(setFull), []);
   const { holding, diverted, lost, airborne } = world.counts;
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const closeSources = useCallback(() => setSourcesOpen(false), []);
 
   return (
-    <header className="titlebar" data-desktop={chrome.isDesktop}>
+    <header className="titlebar" data-desktop={chrome.isDesktop} data-full={full}>
       <div className="titlebar-brand">Agent Radar</div>
 
       <nav className="titlebar-views" aria-label="View">

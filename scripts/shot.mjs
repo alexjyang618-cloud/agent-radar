@@ -2,7 +2,7 @@
 // screenshots. Uses its own data folder so it never disturbs real settings.
 //
 //   node scripts/shot.mjs --out shots/round1 --sizes 1440x900,1920x1080 --wait 8000
-//   node scripts/shot.mjs --exe "release/Agent Radar 0.1.0.exe" --out shots/exe
+//   node scripts/shot.mjs --exe release/Agent-Radar-0.1.0-x64.exe --out shots/exe
 //   node scripts/shot.mjs --live --view board --frames 4 --every 1500
 //
 // Options: --demo (default) | --live, --view map|board, --frames N --every MS
@@ -11,6 +11,7 @@
 import { _electron as electron } from 'playwright-core';
 import fs from 'node:fs';
 import path from 'node:path';
+import { launchExe } from './lib/launch-exe.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -38,7 +39,7 @@ const env = { ...process.env, RADAR_DATA_DIR: dataDir };
 if (opt('claude-dir', '')) env.RADAR_CLAUDE_DIR = path.resolve(opt('claude-dir', ''));
 
 const app = exe
-  ? await electron.launch({ executablePath: path.resolve(exe), args: [mode], env })
+  ? await launchExe({ exe, args: [mode], env })
   : await electron.launch({ args: ['.', mode], env });
 
 try {

@@ -105,3 +105,32 @@ shows a person answered, the past is corrected to a known wait.
 A session started inside another project's folder is not folded into it. The
 path cannot say whether the outer folder is a repository or a folder of them.
 Its files go to the deepest known project that contains them.
+
+## Packaging without admin rights
+
+Older electron-builder set the icon and version details with a tool from its
+`winCodeSign` archive, whose symlinks cannot be unpacked without admin rights.
+Version 26 edits the executable in JavaScript, and with no certificate to sign
+with it never fetches that archive, so no workaround was needed. An empty
+download cache confirms it: only 7-Zip and NSIS arrive. `npm run package` keeps
+those downloads in `tmp/cache` and touches nothing else on the machine.
+
+## A larger .exe that opens sooner
+
+A portable `.exe` unpacks itself on every launch. The best compression gave
+98 MB and 6 to 7 seconds of unpacking; light compression gives about 140 MB and
+3 seconds to first paint; none gives 326 MB and under 2. The middle one was
+chosen, since the download happens once and the wait happens every time. The
+first launch of a new file takes 6 to 10 seconds, most likely because Windows
+scans it. A plain splash with the name covers the wait.
+
+Each launch unpacks to its own folder. A shared folder would be reused, but
+electron-builder empties it at the start of every launch, so opening the app
+twice would delete files from under the running copy.
+
+## The page loads from disk behind three locks
+
+A Content-Security-Policy allows only the app's own files, the main process
+cancels any request that is not one of them, and no host name resolves. Each
+would do alone. Together they make "no outside requests" hard to break by
+accident.

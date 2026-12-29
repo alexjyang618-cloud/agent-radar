@@ -29,12 +29,17 @@
   line-height: var(--lh-12);
 }
 
-/* Room for the Windows caption buttons, which the system draws over the bar. */
+/*
+ * Room for the Windows caption buttons, which the system draws over the bar.
+ * Chromium reports exactly where they start; the fallback is their usual width.
+ */
 .titlebar[data-desktop='true'] {
-  padding-right: 148px;
+  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)) + var(--s-3));
 }
 
-.titlebar[data-desktop='false'] {
+/* In a browser tab, and in full screen, there are no caption buttons. */
+.titlebar[data-desktop='false'],
+.titlebar[data-full='true'] {
   padding-right: var(--s-4);
 }
 
@@ -44,6 +49,7 @@
 }
 
 .titlebar-brand {
+  white-space: nowrap;
   font-weight: 700;
   font-size: var(--t-14);
   letter-spacing: 0.02em;
@@ -93,6 +99,7 @@
 }
 
 .titlebar-counts {
+  white-space: nowrap;
   gap: var(--s-4);
   padding: 0 var(--s-6);
   color: var(--ivory-1);

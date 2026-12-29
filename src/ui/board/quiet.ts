@@ -34,6 +34,8 @@ export function quietReason(s: Situation, t: number): Quiet {
   if (!s.isLive()) {
     return { flaps: 'NO FLIGHTS', note: `Nothing was running at ${clockTime(t)}.`, sentence: `No flights at ${clockTime(t)}.` };
   }
-  const note = 'Agents appear here when Claude Code is running.';
+  // The reader says so when Claude Code has never run here; otherwise the plain case.
+  const idle = s.status?.sources.find((x) => x.state === 'empty' && x.message)?.message;
+  const note = idle ?? 'Agents appear here when Claude Code is running.';
   return { flaps: 'NO FLIGHTS', note, sentence: `No flights. ${note}` };
 }

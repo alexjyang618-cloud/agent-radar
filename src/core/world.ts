@@ -214,6 +214,8 @@ export interface FlightView {
   openedAt: number;
   departedAt?: number;
   lastHeardAt: number;
+  /** When this flight, or any subagent below it, was last heard. "No contact" is counted from here. */
+  contactAt: number;
   /** Subagents in the air right now. */
   activeChildren: number;
   /** Needs the user: holding. Sorted first everywhere. */
@@ -715,15 +717,20 @@ export function descendantsHeardAt(h: History, rec: FlightRecord, t: number, dep
   return heard;
 }
 
-/** The latest moment at or before `t` that a ground stop was in force, or 0. */
-function groundStopCoveredUntil(h: History, t: number): number {
-  for (let i = h.groundStops.length - 1; i >= 0; i--) {
-    const g = h.groundStops[i]!;
-    if (g.t0 > t) continue;
+/**
+ * When silence that began at `from` has lasted `limit`, not counting time
+ * spent under a rate limit. Nothing can speak during a ground stop, so its
+ * clock is paused; but a flight already lost before the stop stays lost.
+ */
+export function quietDeadline(h: History, from: number, limit: number): number {
+  let deadline = from + limit;
+  for (const g of h.groundStops) {
     const end = g.t1 ?? g.until ?? g.t0 + TUNING.groundStopMaxMs;
-    return Math.min(t, end);
+    if (end <= from) continue;
+    if (g.t0 >= deadline) break;
+    deadline += end - Math.max(g.t0, from);
   }
-  return 0;
+  return deadline;
 }
 
 function runningAt(rec: FlightRecord, t: number): FlightView['running'] {
@@ -765,12 +772,12 @@ export function flightAt(h: History, rec: FlightRecord, t: number): FlightView |
   let statusSince = entry.t;
   if (entry.status === 'airborne') {
     // A parent waiting on its subagents is not silent: its children speak for it.
-    // Nor is anyone silent during a rate limit: nothing can speak until it lifts.
-    const heard = Math.max(lastHeardAt, childHeardAt, groundStopCoveredUntil(h, t));
+    const heard = Math.max(lastHeardAt, childHeardAt);
     const limit = running.length > 0 ? TUNING.lostAfterBusyMs : TUNING.lostAfterQuietMs;
-    if (t - heard > limit) {
+    const deadline = quietDeadline(h, heard, limit);
+    if (t > deadline) {
       status = 'lost';
-      statusSince = heard + limit;
+      statusSince = deadline;
     }
   } else if (entry.status === 'holding') {
     // Nobody answered and nothing has been heard for half a day: the session
@@ -854,6 +861,7 @@ export function flightAt(h: History, rec: FlightRecord, t: number): FlightView |
     openedAt: rec.openedAt,
     departedAt: pi >= 0 ? rec.prompts[pi]! : firstAirborne && firstAirborne.t <= t ? firstAirborne.t : undefined,
     lastHeardAt,
+    contactAt: Math.max(lastHeardAt, childHeardAt),
     activeChildren,
     needsYou: status === 'holding',
   };

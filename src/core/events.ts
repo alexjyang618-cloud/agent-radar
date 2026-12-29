@@ -252,8 +252,8 @@ export interface EngineApi {
   /** Small persisted preferences (window layout, airport sites). JSON values only. */
   getPref<T>(key: string): Promise<T | undefined>;
   setPref(key: string, value: unknown): Promise<void>;
-  /** Save an exported clip. Opens a save dialog. Resolves false if cancelled. */
-  saveFile(suggestedName: string, data: Uint8Array): Promise<boolean>;
+  /** Save an exported clip. Opens a save dialog. Resolves to the saved file's name, or null if cancelled. */
+  saveFile(suggestedName: string, data: Uint8Array): Promise<string | null>;
   /** Precise mode (Claude Code hooks). Never installed automatically. */
   precise: {
     state(): Promise<PreciseState>;

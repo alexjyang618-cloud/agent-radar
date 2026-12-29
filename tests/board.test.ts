@@ -98,7 +98,7 @@ describe('board rows', () => {
     const w = world([...up('a'), ...up('b'), ...up('c'), fail('b', 10), hold('c', 20, 'inferred')]);
     const { urgent, rest } = boardRows(w);
     expect(urgent.map((r) => r.flight)).toEqual(['c', 'b']);
-    expect(urgent[0]).toMatchObject({ ink: INK.amber, cells: { status: 'HOLDING', remarks: 'LIKELY PERMISSION' } });
+    expect(urgent[0]).toMatchObject({ ink: INK.amber, cells: { status: '~HOLDING', remarks: 'LIKELY PERMISSION' } });
     expect(urgent[1]).toMatchObject({ ink: INK.red, cells: { status: 'DIVERTED', remarks: 'SERVER ERROR' } });
     expect(rest.map((r) => r.flight)).toEqual(['a']);
   });

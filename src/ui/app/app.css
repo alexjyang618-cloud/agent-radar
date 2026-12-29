@@ -2,7 +2,11 @@
 
 .app {
   display: grid;
+  /* The single column may never grow past the window, whatever the bars hold. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: var(--titlebar-h) minmax(0, 1fr) var(--timeline-h);
+  width: 100%;
+  overflow: hidden;
   height: 100%;
   background: var(--ink-0);
 }
@@ -62,17 +66,13 @@
   align-items: stretch;
 }
 
+/* Demo data is marked once, in the window's own frame: one plain word. */
 .titlebar-demo {
-  margin-left: var(--s-6);
-  padding: 0 var(--s-3);
-  align-self: center;
-  height: 24px;
-  border: 1px solid var(--rule-2);
+  margin-left: var(--s-4);
   color: var(--ivory-0);
-  font-size: var(--t-11);
-  line-height: var(--lh-11);
-  letter-spacing: 0.08em;
-  white-space: nowrap;
+  font-weight: 700;
+  font-size: var(--t-12);
+  line-height: var(--lh-12);
 }
 
 .titlebar-drag {
@@ -91,12 +91,6 @@
   flex-shrink: 1;
   min-width: 0;
   overflow: hidden;
-}
-
-@media (max-width: 1239px) {
-  .titlebar-demo-long {
-    display: none;
-  }
 }
 
 @media (max-width: 1099px) {
@@ -224,6 +218,76 @@
   border-color: var(--rule-1);
 }
 
+/* The one action a panel exists for. At most one per panel. */
+.button-primary {
+  background: var(--ivory-0);
+  border-color: var(--ivory-0);
+  color: var(--ink-0);
+  font-weight: 700;
+}
+
+.button-primary:hover:not(:disabled) {
+  background: var(--ivory-1);
+  border-color: var(--ivory-1);
+}
+
+.button-primary:active:not(:disabled) {
+  background: var(--ivory-1);
+}
+
+.button-primary:disabled {
+  background: none;
+}
+
+/* A text link: for moving somewhere, not for doing something. */
+.link {
+  color: var(--ivory-0);
+  font-size: var(--t-12);
+  line-height: var(--lh-12);
+  text-decoration: underline;
+  text-decoration-color: var(--rule-2);
+  text-underline-offset: 3px;
+  transition: text-decoration-color var(--dur-1) var(--ease);
+}
+
+.link:hover {
+  text-decoration-color: var(--ivory-0);
+}
+
+/* Closes a panel. Always the same cross, top right, 8px in. */
+.close {
+  position: absolute;
+  top: var(--s-2);
+  right: var(--s-2);
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  color: var(--ivory-2);
+  transition: color var(--dur-1) var(--ease);
+}
+
+.close:hover {
+  color: var(--ivory-0);
+}
+
+.close::before,
+.close::after {
+  content: '';
+  grid-area: 1 / 1;
+  width: 14px;
+  height: 1px;
+  background: currentColor;
+}
+
+.close::before {
+  transform: rotate(45deg);
+}
+
+.close::after {
+  transform: rotate(-45deg);
+}
+
 /* --------------------------------------------------------------- sources -- */
 
 .sources {
@@ -312,32 +376,36 @@
 
 /* ---------------------------------------------------------- stage notes -- */
 
+/* Set in the chart's lower-left margin, opposite the title block. */
 .stage-note {
   position: absolute;
   z-index: 5;
-  left: 50%;
-  bottom: var(--s-12);
-  transform: translateX(-50%);
+  left: var(--s-8);
+  bottom: var(--s-8);
   display: grid;
-  justify-items: center;
+  justify-items: start;
   gap: var(--s-1);
+  width: 304px;
   margin: 0;
-  padding: var(--s-4) var(--s-6);
+  padding: var(--s-4);
   background: var(--ink-1);
   border: 1px solid var(--rule-1);
   color: var(--ivory-1);
   font-size: var(--t-12);
   line-height: var(--lh-12);
-  text-align: center;
-  max-width: 420px;
+  text-align: left;
+}
+
+.stage-note[data-rail='true'] {
+  left: calc(var(--rail-w) + var(--s-8));
 }
 
 .stage-note p {
   margin: 0;
 }
 
-.stage-note .button {
-  margin-top: var(--s-3);
+.stage-note .link {
+  margin-top: var(--s-2);
 }
 
 .stage-note-strong {

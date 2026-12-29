@@ -125,7 +125,7 @@ export function ExportPanel({ onRange, onClose }: ExportPanelProps) {
     setPhase({ kind: 'saving' });
     try {
       const saved = await engine.saveFile(name, result.bytes);
-      setPhase(saved ? { kind: 'saved', name, result } : { kind: 'unsaved', name, result, failed: false });
+      setPhase(saved ? { kind: 'saved', name: saved, result } : { kind: 'unsaved', name, result, failed: false });
     } catch {
       setPhase({ kind: 'unsaved', name, result, failed: true });
     }

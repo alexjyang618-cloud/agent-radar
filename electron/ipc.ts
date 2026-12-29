@@ -48,19 +48,20 @@ function toBytes(value: unknown): Uint8Array | null {
   return null;
 }
 
-async function saveFile(owner: BrowserWindow, name: unknown, data: unknown): Promise<boolean> {
+async function saveFile(owner: BrowserWindow, name: unknown, data: unknown): Promise<string | null> {
   const bytes = toBytes(data);
-  if (!bytes) return false;
+  if (!bytes) return null;
   const fileName = safeFileName(name);
   const extension = path.extname(fileName).slice(1);
   const result = await dialog.showSaveDialog(owner, {
     defaultPath: path.join(app.getPath('videos'), fileName),
     filters: extension ? [{ name: extension.toUpperCase(), extensions: [extension] }] : [],
   });
-  if (result.canceled || !result.filePath) return false;
+  if (result.canceled || !result.filePath) return null;
   // The dialog's answer is the only path this app ever writes outside its own folder.
   await fs.promises.writeFile(result.filePath, bytes);
-  return true;
+  // Only the name goes back to the window, never the folder it is in.
+  return path.basename(result.filePath);
 }
 
 export function registerIpc(engine: Engine, getWindow: () => BrowserWindow | null, isAppPage: (url: string) => boolean): void {

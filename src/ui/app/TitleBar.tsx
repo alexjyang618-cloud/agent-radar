@@ -45,8 +45,8 @@ export function TitleBar() {
 
       {/* Demo data is marked in the window's own frame, so it is in every view and every screenshot. */}
       {s.mode === 'demo' && (
-        <div className="titlebar-demo mono" aria-label="Demo day, scripted traffic">
-          DEMO<span className="titlebar-demo-long"> DAY · SCRIPTED TRAFFIC</span>
+        <div className="titlebar-demo" title="Scripted traffic, not your agents">
+          DEMO
         </div>
       )}
 
@@ -77,6 +77,7 @@ export function TitleBar() {
           className="titlebar-tab"
           data-sources-toggle
           aria-expanded={sourcesOpen}
+          aria-pressed={sourcesOpen}
           onClick={() => setSourcesOpen((open) => !open)}
         >
           Sources

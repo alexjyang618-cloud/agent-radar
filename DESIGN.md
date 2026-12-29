@@ -51,7 +51,8 @@ waypoint names, as on a printed chart.
 - Secondary detail: 12/16, `--ivory-1`.
 - Chart annotations and units: 11/16.
 - Section heading: 16/24 bold. No label above a heading.
-- Numbers always tabular, with a slashed zero.
+- Numbers always tabular. The colon, comma and full stop in mono text come
+  from B612, because B612 Mono sets them off-centre.
 - Uppercase is for codes and callsigns (`RDR 104`, `AGR`), the board, and
   one-word states (`HOLDING`). Sentences are sentence case. No letterspaced
   uppercase micro-labels.

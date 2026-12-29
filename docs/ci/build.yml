@@ -1,3 +1,7 @@
+# A fallback build on a Windows runner, in case packaging fails locally.
+# It is kept here, not under .github/workflows, because the sign-in used to
+# publish this repository had no permission to add workflows. To use it, move
+# this file to .github/workflows/build.yml.
 # Builds the Windows .exe and keeps it as an artifact. Publishes nothing.
 name: build
 

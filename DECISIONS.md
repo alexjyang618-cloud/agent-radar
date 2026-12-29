@@ -182,3 +182,10 @@ The demo day is written as made-up Claude Code lines and hook notices, then
 played through the same translators as live data as each moment comes. A fault
 in the reader or the flight states therefore shows in the demo too. Opening an
 earlier day in replay continues the same demo day rather than starting it again.
+
+## The fallback CI build is parked in docs/ci
+
+Packaging works on this machine, so the GitHub Actions build was never needed.
+The GitHub sign-in used for publishing lacked the `workflow` scope, and GitHub
+refuses a push that adds a workflow without it, so the workflow file lives at
+`docs/ci/build.yml`. Moving it to `.github/workflows/` turns it on.

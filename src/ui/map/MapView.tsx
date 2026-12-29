@@ -1,4 +1,275 @@
-/** PLACEHOLDER. The chart and aircraft are drawn here. */
+import { useEffect, useRef } from 'react';
+import { PLAIN } from '../../core/names';
+import { store } from '../app/store';
+import type { Camera } from './api';
+import { CameraRig, type Size } from './camera';
+import { clampCamera, createChartRenderer, homeCamera } from './renderer';
+import './map.css';
+
+/** A drag shorter than this is a click. */
+const SLOP = 4;
+/** Zoom used when following from far out. */
+const FOLLOW_ZOOM = 1.6;
+
+const cssNumber = (name: string): number => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
+const cssMs = (name: string): number => {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return parseFloat(v) * (v.endsWith('ms') ? 1 : 1000);
+};
+
+/** Runs the chart on a canvas until `stop` is called. */
+function run(canvas: HTMLCanvasElement): () => void {
+  const ctx = canvas.getContext('2d', { alpha: false })!;
+  const chart = createChartRenderer();
+  const rig = new CameraRig((c, size) => clampCamera(c, size.width, size.height));
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const rail = cssNumber('--rail-w');
+  const panel = cssNumber('--panel-w');
+  const slide = cssMs('--dur-2');
+
+  const size: Size = { width: 0, height: 0 };
+  const inset = { left: store.railOpen ? rail : 0, right: store.selected ? panel : 0, top: 0, bottom: 0 };
+  let dpr = 1;
+  let atHome = true;
+  let hovered: string | null = null;
+  let pointer: { x: number; y: number } | null = null;
+  let last = 0;
+  let raf = 0;
+  let stopped = false;
+  let epoch = store.epoch;
+
+  /** The whole chart, framed in the part of the window no panel covers. */
+  const home = (): Camera => {
+    const left = store.railOpen ? rail : 0;
+    const right = store.selected ? panel : 0;
+    const cam = homeCamera(size.width - left - right, size.height);
+    return { ...cam, x: cam.x - (left - right) / 2 / cam.zoom };
+  };
+
+  const measure = () => {
+    const box = canvas.getBoundingClientRect();
+    if (box.width === 0 || box.height === 0) return;
+    const nextDpr = window.devicePixelRatio || 1;
+    if (box.width === size.width && box.height === size.height && nextDpr === dpr) return;
+    size.width = box.width;
+    size.height = box.height;
+    dpr = nextDpr;
+    canvas.width = Math.round(size.width * dpr);
+    canvas.height = Math.round(size.height * dpr);
+    if (atHome) rig.set(home());
+    else rig.now = clampCamera(rig.now, size.width, size.height);
+  };
+
+  const frame = (at: number) => {
+    raf = 0;
+    if (stopped) return;
+    const dt = Math.min(0.1, last ? (at - last) / 1000 : 0);
+    last = at;
+    measure();
+    if (size.width > 0) {
+      rig.instant = reduced.matches;
+      // The neatline slides with the panels.
+      const f = reduced.matches ? 1 : 1 - Math.exp((-dt * 1000 * 4) / slide);
+      const wantLeft = store.railOpen ? rail : 0;
+      const wantRight = store.selected ? panel : 0;
+      inset.left = Math.abs(wantLeft - inset.left) < 0.5 ? wantLeft : inset.left + (wantLeft - inset.left) * f;
+      inset.right = Math.abs(wantRight - inset.right) < 0.5 ? wantRight : inset.right + (wantRight - inset.right) * f;
+
+      if (store.epoch !== epoch) {
+        epoch = store.epoch;
+        hovered = null;
+      }
+      const t = store.now();
+      if (store.following && store.selected) {
+        atHome = false;
+        const p = chart.locate(store.history, store.selected, t);
+        if (p) rig.follow(p.x, p.y, { px: (size.width + wantLeft - wantRight) / 2, py: size.height / 2 }, dt, size);
+      }
+      rig.step(at, dt, size);
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      chart.draw({
+        ctx,
+        width: size.width,
+        height: size.height,
+        dpr,
+        history: store.history,
+        t,
+        camera: rig.now,
+        naming: PLAIN,
+        selected: store.selected,
+        hovered,
+        inset,
+        still: reduced.matches,
+      });
+
+      const over = pointer && !drag ? chart.hit(pointer.x, pointer.y) : null;
+      hovered = drag ? hovered : over;
+      canvas.dataset.over = hovered ? 'flight' : '';
+    }
+    schedule();
+  };
+
+  const schedule = () => {
+    if (!raf && !stopped && !document.hidden) raf = requestAnimationFrame(frame);
+  };
+
+  // -------------------------------------------------------------- pointer --
+
+  let drag: { id: number; x: number; y: number; moved: boolean; vx: number; vy: number; at: number } | null = null;
+
+  const place = (e: PointerEvent | WheelEvent | MouseEvent) => {
+    const box = canvas.getBoundingClientRect();
+    return { x: e.clientX - box.left, y: e.clientY - box.top };
+  };
+
+  const onDown = (e: PointerEvent) => {
+    if (e.button !== 0 || drag) return;
+    const p = place(e);
+    canvas.setPointerCapture(e.pointerId);
+    drag = { id: e.pointerId, x: p.x, y: p.y, moved: false, vx: 0, vy: 0, at: e.timeStamp };
+  };
+
+  const onMove = (e: PointerEvent) => {
+    const p = place(e);
+    pointer = p;
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = p.x - drag.x;
+    const dy = p.y - drag.y;
+    if (!drag.moved) {
+      if (Math.abs(dx) + Math.abs(dy) < SLOP) return;
+      drag.moved = true;
+      rig.halt();
+      if (store.following) store.setFollowing(false);
+      canvas.dataset.drag = 'true';
+    }
+    atHome = false;
+    rig.pan(dx, dy, size);
+    const dt = Math.max(1, e.timeStamp - drag.at) / 1000;
+    const k = Math.min(1, dt * 18);
+    drag.vx += (dx / dt - drag.vx) * k;
+    drag.vy += (dy / dt - drag.vy) * k;
+    drag.at = e.timeStamp;
+    drag.x = p.x;
+    drag.y = p.y;
+  };
+
+  const onUp = (e: PointerEvent) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag;
+    drag = null;
+    delete canvas.dataset.drag;
+    if (d.moved) {
+      if (e.timeStamp - d.at < 60) rig.release(d.vx, d.vy);
+      return;
+    }
+    if (e.type === 'pointerup') store.select(chart.hit(d.x, d.y));
+  };
+
+  const onLeave = () => {
+    pointer = null;
+  };
+
+  const onWheel = (e: WheelEvent) => {
+    e.preventDefault();
+    const p = place(e);
+    const lines = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+    // A trackpad pinch arrives as a wheel with ctrl held and small steps.
+    const amount = Math.max(-240, Math.min(240, e.deltaY * lines)) * (e.ctrlKey ? 0.01 : 0.0022);
+    atHome = false;
+    rig.zoomBy(Math.exp(-amount), p.x, p.y, size);
+  };
+
+  const onDouble = (e: MouseEvent) => {
+    const p = place(e);
+    if (chart.hit(p.x, p.y)) return;
+    atHome = false;
+    rig.zoomBy(e.shiftKey ? 0.5 : 2, p.x, p.y, size);
+  };
+
+  const onKey = (e: KeyboardEvent) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target instanceof HTMLElement && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) return;
+    const cx = (size.width + inset.left - inset.right) / 2;
+    const cy = size.height / 2;
+    switch (e.key) {
+      case '+':
+      case '=':
+        atHome = false;
+        rig.zoomBy(1.5, cx, cy, size);
+        break;
+      case '-':
+      case '_':
+        atHome = false;
+        rig.zoomBy(1 / 1.5, cx, cy, size);
+        break;
+      case '0':
+        if (store.following) store.setFollowing(false);
+        rig.goTo(home(), performance.now(), 620);
+        atHome = true;
+        break;
+      case 'f':
+      case 'F': {
+        if (!store.selected) return;
+        const on = !store.following;
+        store.setFollowing(on);
+        if (on && rig.now.zoom < FOLLOW_ZOOM) rig.zoomBy(FOLLOW_ZOOM / rig.now.zoom, cx, cy, size);
+        break;
+      }
+      default:
+        return;
+    }
+    e.preventDefault();
+  };
+
+  const onVisible = () => {
+    last = 0;
+    if (document.hidden && raf) {
+      cancelAnimationFrame(raf);
+      raf = 0;
+    }
+    schedule();
+  };
+
+  // Opening or closing the rail reframes the whole-chart view, and only that.
+  let railOpen = store.railOpen;
+  const offStore = store.subscribe(() => {
+    if (store.railOpen === railOpen) return;
+    railOpen = store.railOpen;
+    if (atHome && size.width > 0) rig.goTo(home(), performance.now(), slide);
+  });
+
+  canvas.addEventListener('pointerdown', onDown);
+  canvas.addEventListener('pointermove', onMove);
+  canvas.addEventListener('pointerup', onUp);
+  canvas.addEventListener('pointercancel', onUp);
+  canvas.addEventListener('pointerleave', onLeave);
+  canvas.addEventListener('wheel', onWheel, { passive: false });
+  canvas.addEventListener('dblclick', onDouble);
+  window.addEventListener('keydown', onKey);
+  document.addEventListener('visibilitychange', onVisible);
+
+  void chart.ready().then(schedule);
+
+  return () => {
+    stopped = true;
+    if (raf) cancelAnimationFrame(raf);
+    offStore();
+    window.removeEventListener('keydown', onKey);
+    document.removeEventListener('visibilitychange', onVisible);
+    canvas.removeEventListener('pointerdown', onDown);
+    canvas.removeEventListener('pointermove', onMove);
+    canvas.removeEventListener('pointerup', onUp);
+    canvas.removeEventListener('pointercancel', onUp);
+    canvas.removeEventListener('pointerleave', onLeave);
+    canvas.removeEventListener('wheel', onWheel);
+    canvas.removeEventListener('dblclick', onDouble);
+    chart.dispose();
+  };
+}
+
 export function MapView() {
-  return <div className="placeholder">Map</div>;
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => run(ref.current!), []);
+  return <canvas ref={ref} className="map-canvas" aria-label="Chart of running agents" role="img" />;
 }

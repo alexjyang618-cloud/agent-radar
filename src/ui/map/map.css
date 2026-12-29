@@ -1,0 +1,18 @@
+.map-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--sea-0);
+  cursor: grab;
+  touch-action: none;
+}
+
+.map-canvas[data-over='flight'] {
+  cursor: pointer;
+}
+
+.map-canvas[data-drag='true'] {
+  cursor: grabbing;
+}

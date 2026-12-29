@@ -1,0 +1,634 @@
+/** Draws one frame of the chart and its traffic. See `api.ts` for the rules. */
+
+import { CHART } from '../../core/chart';
+import { MOTION, Motion, type Pose } from '../../core/motion';
+import { elapsed, fuelText, statusWord } from '../../core/words';
+import { airportIdForPlace, flightAt, TUNING, worldAt, type Airport, type FlightView, type History, type WorldView } from '../../core/world';
+import type { Naming } from '../../core/names';
+import type { Camera, Canvas2D, ChartRenderer, Frame, Located } from './api';
+import { BlockLayouts, MARK_MS, spotOffset, type BlockItem, type Scene } from './blocks';
+import { drawFields } from './fields';
+import { Occupied, textWidth } from './labels';
+import { BAND, drawGroundStop, drawMargin, drawTitle } from './margin';
+import { fontsReady, mono, readPalette, type Palette } from './palette';
+import { drawLettering, drawPrint } from './print';
+import { LENGTH, shapeFor, traceAircraft } from './silhouettes';
+import { isDemo, loadSites, sitesFor } from './siteBook';
+import { MARGIN, symbolScale, viewOf, type View } from './view';
+
+const TRAIL = { everyMs: 1000, dots: 10 } as const;
+const RING_MS = 4200;
+const LINE = 14;
+
+interface Line {
+  text: string;
+  font: string;
+  ink: string;
+  /** A refuelling mark follows the text. */
+  tanker?: boolean;
+}
+
+interface Craft {
+  v: FlightView;
+  p: Pose;
+  x: number;
+  y: number;
+  /** Length in CSS px. */
+  size: number;
+  alpha: number;
+  lines: Line[];
+}
+
+interface Hit {
+  key: string;
+  x: number;
+  y: number;
+  r: number;
+  block?: { x: number; y: number; w: number; h: number };
+}
+
+const smooth = (f: number): number => {
+  const x = Math.min(1, Math.max(0, f));
+  return x * x * (3 - 2 * x);
+};
+
+/** Fades at the edges of the time a flight is shown, so nothing pops. */
+function presence(v: FlightView, t: number): number {
+  let a = v.parent ? 1 : smooth((t - v.openedAt) / 500);
+  const age = t - v.statusSince;
+  const limit =
+    v.status === 'parked'
+      ? v.returned || (v.depth > 0 && v.neverDeparted)
+        ? TUNING.returnedVisibleMs
+        : TUNING.parkedVisibleMs
+      : v.status === 'diverted' || v.status === 'lost'
+        ? TUNING.troubleVisibleMs
+        : Infinity;
+  if (limit !== Infinity) a *= smooth((limit - age) / 900);
+  return a;
+}
+
+class Renderer implements ChartRenderer {
+  private c: Palette = readPalette();
+  private base: OffscreenCanvas | null = null;
+  private baseKey = '';
+  private motions = new WeakMap<History, Motion>();
+  private worlds = new Map<number, WorldView>();
+  private worldsOf: History | null = null;
+  private trail = new Map<string, Pose | null>();
+  private trailOf = '';
+  private layouts = new BlockLayouts();
+  private ids = new WeakMap<object, number>();
+  private nextId = 1;
+  private hits: Hit[] = [];
+  private measure: Canvas2D | null = null;
+
+  constructor() {
+    void loadSites();
+  }
+
+  private id(o: object): number {
+    let n = this.ids.get(o);
+    if (n === undefined) this.ids.set(o, (n = this.nextId++));
+    return n;
+  }
+
+  private motion(h: History): Motion {
+    let m = this.motions.get(h);
+    if (!m) this.motions.set(h, (m = new Motion(h, sitesFor(h))));
+    return m;
+  }
+
+  // ---------------------------------------------------------------- frame --
+
+  draw(f: Frame): void {
+    const { ctx, history, t, naming } = f;
+    const v = viewOf(f);
+    const motion = this.motion(history);
+    const world = worldAt(history, t);
+    this.measure = ctx;
+    if (this.worldsOf !== history) {
+      this.worldsOf = history;
+      this.worlds.clear();
+    }
+
+    this.drawBase(f, v, world);
+
+    const selected = f.selected ? history.flights.get(f.selected) : undefined;
+    const family = new Set<string>();
+    if (selected) {
+      const head = selected.parent ? (history.flights.get(selected.parent) ?? selected) : selected;
+      family.add(head.key);
+      for (const k of head.children) family.add(k);
+      for (const k of selected.children) family.add(k);
+    }
+
+    const airports = new Map(world.airports.map((a) => [a.id, a]));
+    const craft: Craft[] = [];
+    const k = symbolScale(v.zoom);
+    // Drawn quietest first, so what matters ends up on top.
+    for (let i = world.flights.length - 1; i >= 0; i--) {
+      const view = world.flights[i]!;
+      const p = motion.poseAt(view.key, t);
+      if (!p || p.aboard) continue;
+      const x = v.ox + p.x * v.zoom;
+      const y = v.oy + p.y * v.zoom;
+      const alpha = presence(view, t) * (view.parent ? smooth((p.scale - 0.4) / 0.35) : 1);
+      if (alpha <= 0.01) continue;
+      const size = LENGTH[shapeFor(view.airframe)] * k * p.scale;
+      const full = view.key === f.selected || view.key === f.hovered;
+      const lines = this.linesFor(view, p, t, airports, naming, full, v.zoom, selected !== undefined && !family.has(view.key));
+      craft.push({ v: view, p, x, y, size, alpha, lines });
+    }
+
+    if (selected) this.drawFamily(ctx, v, craft, selected.key, selected.parent, motion, t);
+    this.drawTrails(ctx, v, craft, motion, t, f);
+    this.drawHolds(ctx, v, craft, motion, t, f.still === true);
+    this.drawCraft(ctx, craft, f, selected !== undefined ? family : null);
+    this.drawBlocks(ctx, v, craft, f, motion);
+
+    if (world.groundStop) drawGroundStop(ctx, v, this.c, world.groundStop);
+    drawTitle(ctx, v, this.c, isDemo(history));
+    drawMargin(ctx, v, this.c);
+  }
+
+  // ----------------------------------------------------------- the chart --
+
+  /** The printed chart and its airports, redrawn only when the view of them changes. */
+  private drawBase(f: Frame, v: View, world: WorldView): void {
+    const { history, t, naming } = f;
+    const sites = sitesFor(history);
+    let marks = 0;
+    let newest = 1;
+    for (const a of world.airports) {
+      marks += 1 + a.areas.length;
+      newest = Math.min(newest, (t - a.firstSeen) / 600);
+      for (const x of a.areas) newest = Math.min(newest, (t - x.firstSeen) / 600);
+    }
+    const closed = world.groundStop !== null;
+    const key = [
+      v.width, v.height, v.dpr, v.ox, v.oy, v.zoom, this.id(history), this.id(naming), marks, closed,
+      world.airports.length ? naming.code(world.airports[0]!) : '', newest < 1 ? Math.floor(newest * 40) : '',
+    ].join('|');
+    const pw = Math.round(v.width * v.dpr);
+    const ph = Math.round(v.height * v.dpr);
+    if (key !== this.baseKey || !this.base) {
+      if (!this.base || this.base.width !== pw || this.base.height !== ph) this.base = new OffscreenCanvas(pw, ph);
+      const b = this.base.getContext('2d', { alpha: false })!;
+      b.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
+      drawPrint(b, v, this.c);
+      const taken = new Occupied();
+      // Lettering avoids airfields, so they are laid out first but drawn last.
+      const layer = { airports: world.airports, field: sites.field, usedSites: sites.used(), naming, closed };
+      drawFields(b, v, this.c, layer, taken);
+      drawLettering(b, v, this.c, taken);
+      this.baseKey = key;
+    }
+    f.ctx.drawImage(this.base, 0, 0, v.width, v.height);
+  }
+
+  // --------------------------------------------------------------- traffic --
+
+  private pastPose(motion: Motion, key: string, at: number): Pose | null {
+    const id = `${key}@${at}`;
+    let p = this.trail.get(id);
+    if (p === undefined) {
+      p = motion.poseAt(key, at);
+      if (this.trail.size > 12_000) this.trail.clear();
+      this.trail.set(id, p);
+    }
+    return p;
+  }
+
+  private drawFamily(ctx: Canvas2D, v: View, craft: Craft[], key: string, parent: string | undefined, motion: Motion, t: number): void {
+    const { c } = this;
+    const headKey = parent ?? key;
+    const head = craft.find((x) => x.v.key === headKey);
+    if (head) {
+      ctx.strokeStyle = c.ivory2;
+      ctx.lineWidth = 0.75;
+      ctx.globalAlpha = 0.55;
+      ctx.beginPath();
+      for (const x of craft) {
+        if (x.v.parent !== headKey) continue;
+        const dx = x.x - head.x;
+        const dy = x.y - head.y;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        const a = head.size * 0.7;
+        const b = d - x.size * 0.7;
+        if (b <= a) continue;
+        ctx.moveTo(head.x + (dx / d) * a, head.y + (dy / d) * a);
+        ctx.lineTo(head.x + (dx / d) * b, head.y + (dy / d) * b);
+      }
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    const me = craft.find((x) => x.v.key === key);
+    if (!me || me.v.status === 'lost') return;
+    const course = motion.courseAhead(key, t);
+    if (course.length < 4) return;
+    ctx.strokeStyle = me.v.status === 'holding' ? c.amber : c.ivory1;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(me.x, me.y);
+    for (let i = 2; i < course.length; i += 2) ctx.lineTo(v.ox + course[i]! * v.zoom, v.oy + course[i + 1]! * v.zoom);
+    ctx.stroke();
+  }
+
+  private drawTrails(ctx: Canvas2D, v: View, craft: Craft[], motion: Motion, t: number, f: Frame): void {
+    const context = `${this.id(f.history)}|${motion.revision}`;
+    if (context !== this.trailOf) {
+      this.trailOf = context;
+      this.trail.clear();
+      this.worlds.clear();
+    }
+    const { c } = this;
+    const newest = Math.floor(t / TRAIL.everyMs) * TRAIL.everyMs;
+    for (const x of craft) {
+      const { status, turbulence, key } = x.v;
+      if (status === 'lost' || x.p.still) continue;
+      const ink = status === 'holding' ? c.amber : status === 'diverted' ? c.red : c.ivory1;
+      if (turbulence) {
+        // A ripple fixed to the track, not to the aircraft.
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1.1;
+        const stepMs = 90;
+        const first = Math.floor(t / stepMs) * stepMs;
+        let px = x.x;
+        let py = x.y;
+        for (let i = 0; i < 74; i++) {
+          const at = first - i * stepMs;
+          const p = this.pastPose(motion, key, at);
+          if (!p || p.aboard || p.scale < 0.9) break;
+          const age = (t - at) / (74 * stepMs);
+          const swing = Math.sin((at / 520) * Math.PI) * 3.4 * smooth(age * 5);
+          const nx = v.ox + p.x * v.zoom - Math.sin(p.heading) * swing;
+          const ny = v.oy + p.y * v.zoom + Math.cos(p.heading) * swing;
+          ctx.globalAlpha = x.alpha * 0.85 * (1 - age);
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo(nx, ny);
+          ctx.stroke();
+          px = nx;
+          py = ny;
+        }
+        continue;
+      }
+      ctx.fillStyle = ink;
+      for (let i = 0; i < TRAIL.dots; i++) {
+        const at = newest - i * TRAIL.everyMs;
+        const p = this.pastPose(motion, key, at);
+        if (!p || p.aboard || p.scale < 0.85) break;
+        const age = (t - at) / (TRAIL.dots * TRAIL.everyMs);
+        if (age >= 1) break;
+        const dx = v.ox + p.x * v.zoom;
+        const dy = v.oy + p.y * v.zoom;
+        // Dots under the aircraft would show through its outline.
+        if ((dx - x.x) ** 2 + (dy - x.y) ** 2 < (x.size * 0.42) ** 2) continue;
+        ctx.globalAlpha = x.alpha * 0.8 * (1 - age);
+        ctx.beginPath();
+        ctx.arc(dx, dy, 1.5 - age * 0.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  private drawHolds(ctx: Canvas2D, v: View, craft: Craft[], motion: Motion, t: number, still: boolean): void {
+    const { c } = this;
+    ctx.strokeStyle = c.amber;
+    for (const x of craft) {
+      if (x.v.status !== 'holding') continue;
+      const track = motion.racetrackAt(x.v.key, t);
+      const guess = x.v.hold?.certainty === 'inferred';
+      const since = t - x.v.statusSince;
+      const cx = track ? v.ox + track.x * v.zoom : x.x;
+      const cy = track ? v.oy + track.y * v.zoom : x.y;
+      if (track) {
+        ctx.lineWidth = 1;
+        ctx.globalAlpha = 0.6 * x.alpha * smooth((since - MOTION.reactMs) / 600);
+        if (guess) ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        for (let i = 0; i < track.outline.length; i += 2) {
+          ctx.lineTo(v.ox + track.outline[i]! * v.zoom, v.oy + track.outline[i + 1]! * v.zoom);
+        }
+        ctx.closePath();
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      // The range ring: drawn from the centre of the hold outwards, slowly.
+      const inner = 24;
+      const outer = 104;
+      const wave = still ? [0.45] : [((since / RING_MS) % 1 + 1) % 1, ((since / RING_MS + 0.5) % 1 + 1) % 1];
+      for (const w of wave) {
+        ctx.lineWidth = 1.75;
+        ctx.globalAlpha = x.alpha * smooth(since / 700) * Math.min(1, w * 6) * (1 - w) ** 0.8;
+        if (guess) ctx.setLineDash([10, 7]);
+        ctx.beginPath();
+        ctx.arc(cx, cy, inner + (outer - inner) * w, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  private drawCraft(ctx: Canvas2D, craft: Craft[], f: Frame, family: Set<string> | null): void {
+    const { c } = this;
+    this.hits = [];
+    ctx.lineJoin = 'round';
+    for (const x of craft) {
+      const { v: view, p } = x;
+      const isSelected = view.key === f.selected;
+      const shape = shapeFor(view.airframe);
+      ctx.globalAlpha = x.alpha;
+      ctx.beginPath();
+      traceAircraft(ctx, shape, x.x, x.y, p.heading, p.bank, x.size);
+      if (view.status === 'lost') {
+        ctx.strokeStyle = c.ivory1;
+        ctx.lineWidth = 1.1;
+        ctx.setLineDash([2.5, 2]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else {
+        const parked = view.status === 'parked' && p.still;
+        const quiet = parked || (family !== null && !family.has(view.key));
+        ctx.fillStyle = view.status === 'holding' ? c.amber : view.status === 'diverted' ? c.red : quiet ? c.ivory1 : c.ivory0;
+        ctx.fill();
+      }
+      if (view.status === 'diverted' && p.still) {
+        // Down at an alternate: a cross drawn over the strip.
+        const r = x.size * 0.8;
+        ctx.strokeStyle = c.red;
+        ctx.lineWidth = 1.75;
+        ctx.beginPath();
+        ctx.moveTo(x.x - r, x.y - r);
+        ctx.lineTo(x.x + r, x.y + r);
+        ctx.moveTo(x.x + r, x.y - r);
+        ctx.lineTo(x.x - r, x.y + r);
+        ctx.stroke();
+      }
+      if (isSelected) {
+        // Four corner marks, as on a radar scope.
+        const r = Math.max(15, x.size * 0.72);
+        const arm = r * 0.36;
+        ctx.strokeStyle = view.status === 'holding' ? c.amber : view.status === 'diverted' ? c.red : c.ivory0;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        for (const [sx, sy] of [[1, 1], [1, -1], [-1, -1], [-1, 1]] as const) {
+          ctx.moveTo(x.x + sx * r, x.y + sy * (r - arm));
+          ctx.lineTo(x.x + sx * r, x.y + sy * r);
+          ctx.lineTo(x.x + sx * (r - arm), x.y + sy * r);
+        }
+        ctx.stroke();
+      }
+      this.hits.push({ key: view.key, x: x.x, y: x.y, r: Math.max(13, x.size / 2 + 3) });
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // ----------------------------------------------------------- data blocks --
+
+  private linesFor(v: FlightView, p: Pose | null, t: number, airports: Map<string, Airport>, naming: Naming, full: boolean, zoom: number, dim: boolean): Line[] {
+    const { c } = this;
+    const strong = mono(12, true);
+    const plain = mono(12);
+    const ink0 = dim ? c.ivory2 : c.ivory0;
+    const ink1 = dim ? c.ivory2 : c.ivory1;
+    switch (v.status) {
+      case 'holding': {
+        const mark = v.hold?.certainty === 'inferred' ? '~' : '';
+        return [
+          { text: v.callsign, font: strong, ink: c.amber },
+          { text: `${mark}${statusWord(v)}`, font: strong, ink: c.amber },
+          { text: elapsed(t - v.statusSince), font: plain, ink: c.amber },
+        ];
+      }
+      case 'diverted':
+        return [
+          { text: v.callsign, font: strong, ink: c.red },
+          { text: statusWord(v), font: strong, ink: c.red },
+        ];
+      case 'lost':
+        return [
+          { text: v.callsign, font: plain, ink: c.ivory1 },
+          { text: `~${statusWord(v)}`, font: plain, ink: c.ivory1 },
+          { text: elapsed(t - v.lastHeardAt), font: plain, ink: c.ivory2 },
+        ];
+      case 'parked':
+        if (p?.still && !full && zoom < 1.9) return [];
+        if (v.returned && !full) return [];
+        return [
+          { text: v.callsign, font: full ? strong : plain, ink: full ? c.ivory0 : c.ivory1 },
+          ...(full || !p?.still ? [{ text: statusWord(v), font: plain, ink: c.ivory2 }] : []),
+        ];
+      case 'airborne': {
+        if (v.depth > 0 && !full && zoom < 1.7) {
+          return [{ text: v.callsign.replace(/^.*\d/, ''), font: plain, ink: ink1 }];
+        }
+        const home = airports.get(airportIdForPlace(v.place, v.project));
+        const second = `${home ? naming.code(home) : '---'} ${fuelText(v.fuel)}`;
+        const lines: Line[] = [
+          { text: v.callsign, font: strong, ink: ink0 },
+          { text: second, font: plain, ink: ink1, tanker: v.refuelling },
+        ];
+        if (v.turbulence) lines.push({ text: 'TURB', font: strong, ink: ink0 });
+        return lines;
+      }
+    }
+  }
+
+  private worldFor(h: History, at: number): WorldView {
+    let w = this.worlds.get(at);
+    if (!w) {
+      if (this.worlds.size > 64) this.worlds.clear();
+      this.worlds.set(at, (w = worldAt(h, at)));
+    }
+    return w;
+  }
+
+  private sizeOf(lines: Line[]): { w: number; h: number } {
+    let w = 0;
+    for (const l of lines) w = Math.max(w, textWidth(this.measure!, l.font, l.text) + (l.tanker ? 14 : 0));
+    return { w: Math.ceil(w), h: lines.length * LINE };
+  }
+
+  private drawBlocks(ctx: Canvas2D, v: View, craft: Craft[], f: Frame, motion: Motion): void {
+    const { history, naming } = f;
+    const { c } = this;
+    // Layouts are worked out at a rounded zoom so that zooming does not redo them every frame.
+    const zoom = Math.pow(2, Math.round(Math.log2(v.zoom) * 4) / 4);
+    const k = symbolScale(zoom);
+    this.layouts.use([this.id(history), this.id(naming), motion.revision, zoom, f.selected ?? '', f.hovered ?? ''].join('|'));
+    const scene = (mark: number): Scene => {
+      const at = mark * MARK_MS;
+      // Positions already lag events by `reactMs`; words are read with the same lag.
+      const w = this.worldFor(history, at - MOTION.reactMs);
+      const airports = new Map(w.airports.map((a) => [a.id, a]));
+      const items: BlockItem[] = [];
+      for (const view of w.flights) {
+        const p = this.pastPose(motion, view.key, at);
+        if (!p || p.aboard) continue;
+        const full = view.key === f.selected || view.key === f.hovered;
+        const lines = this.linesFor(view, p, at, airports, naming, full, zoom, false);
+        const r = (LENGTH[shapeFor(view.airframe)] * k * p.scale) / 2;
+        if (lines.length === 0) {
+          items.push({ key: view.key, x: p.x * zoom, y: p.y * zoom, r: r * 0.7, w: 0, h: 0, first: false, prefer: 0 });
+          continue;
+        }
+        const s = this.sizeOf(lines);
+        // Lean away from the direction of flight, so the block is not flown over.
+        items.push({ key: view.key, x: p.x * zoom, y: p.y * zoom, r, w: s.w, h: s.h, first: view.status === 'holding' || full, prefer: view.flightNumber % 2 });
+      }
+      const sites = sitesFor(history);
+      const reach = 13 * k;
+      const fixed = w.airports.map((a) => {
+        const s = sites.field(a.id);
+        return { x: s.x * zoom - reach, y: s.y * zoom - reach, w: reach * 2 + 30, h: reach * 2 };
+      });
+      return { items, fixed };
+    };
+    if (craft.every((x) => x.lines.length === 0)) return;
+    const { from, to, mix } = this.layouts.spots(f.t, scene);
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    const byKey = new Map(this.hits.map((h) => [h.key, h]));
+    for (const x of craft) {
+      if (x.lines.length === 0) continue;
+      const { w, h } = this.sizeOf(x.lines);
+      const r = x.size / 2;
+      const b = spotOffset(to.get(x.v.key) ?? x.v.flightNumber % 2, r, w, h);
+      const a = spotOffset(from.get(x.v.key) ?? to.get(x.v.key) ?? x.v.flightNumber % 2, r, w, h);
+      const bx = Math.round((x.x + a.x + (b.x - a.x) * mix) * v.dpr) / v.dpr;
+      const by = Math.round((x.y + a.y + (b.y - a.y) * mix) * v.dpr) / v.dpr;
+
+      // The leader runs from the aircraft to the nearest point of the block.
+      const short = x.lines.length === 1 && x.v.depth > 0;
+      if (!short) {
+        const nx = Math.min(bx + w + 3, Math.max(bx - 3, x.x));
+        const ny = Math.min(by + h - 2, Math.max(by + 4, x.y));
+        const dx = nx - x.x;
+        const dy = ny - x.y;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        const start = r * 0.72;
+        if (d > start + 3) {
+          ctx.strokeStyle = x.lines[0]!.ink;
+          ctx.globalAlpha = x.alpha * 0.55;
+          ctx.lineWidth = 0.75;
+          ctx.beginPath();
+          ctx.moveTo(x.x + (dx / d) * start, x.y + (dy / d) * start);
+          ctx.lineTo(nx, ny);
+          ctx.stroke();
+        }
+      }
+      ctx.globalAlpha = x.alpha;
+      x.lines.forEach((l, i) => {
+        const y = by + i * LINE + 11;
+        ctx.font = l.font;
+        ctx.fillStyle = l.ink;
+        ctx.fillText(l.text, bx, y);
+        if (l.tanker) {
+          // A boom and drogue: taking on fuel.
+          const tx = bx + textWidth(ctx, l.font, l.text) + 5;
+          ctx.fillRect(tx, y - 9, 8, 1.5);
+          ctx.fillRect(tx + 3.25, y - 9, 1.5, 6);
+          ctx.fillRect(tx + 1.5, y - 3, 5, 1.5);
+        }
+      });
+      const hit = byKey.get(x.v.key);
+      if (hit) hit.block = { x: bx - 3, y: by - 2, w: w + 6, h: h + 4 };
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // --------------------------------------------------------------- queries --
+
+  locate(history: History, key: string, t: number): Located | null {
+    const rec = history.flights.get(key);
+    if (!rec || !flightAt(history, rec, t)) return null;
+    const p = this.motion(history).poseAt(key, t);
+    return p ? { x: p.x, y: p.y, heading: p.heading } : null;
+  }
+
+  hit(px: number, py: number): string | null {
+    let best: string | null = null;
+    let least = Infinity;
+    for (const h of this.hits) {
+      const d = Math.sqrt((h.x - px) ** 2 + (h.y - py) ** 2);
+      if (d <= h.r && d < least) {
+        least = d;
+        best = h.key;
+      }
+    }
+    if (best) return best;
+    for (let i = this.hits.length - 1; i >= 0; i--) {
+      const b = this.hits[i]!.block;
+      if (b && px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) return this.hits[i]!.key;
+    }
+    return null;
+  }
+
+  fit(history: History, t: number, width: number, height: number, keys?: readonly string[]): Camera {
+    const list = keys ?? worldAt(history, t).flights.map((x) => x.key);
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const key of list) {
+      const p = this.locate(history, key, t);
+      if (!p) continue;
+      x0 = Math.min(x0, p.x);
+      y0 = Math.min(y0, p.y);
+      x1 = Math.max(x1, p.x);
+      y1 = Math.max(y1, p.y);
+    }
+    const whole = this.home(width, height);
+    if (x0 === Infinity) return whole;
+    const zoom = Math.min((width - MARGIN * 2) / (x1 - x0 + 240), (height - MARGIN * 2 - BAND) / (y1 - y0 + 200), 2.6);
+    return clampCamera({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, zoom: Math.max(whole.zoom, zoom) }, width, height);
+  }
+
+  home(width: number, height: number): Camera {
+    return homeCamera(width, height);
+  }
+
+  async ready(): Promise<void> {
+    await Promise.all([fontsReady(), loadSites()]);
+  }
+
+  dispose(): void {
+    this.base = null;
+    this.baseKey = '';
+    this.trail.clear();
+    this.worlds.clear();
+    this.worldsOf = null;
+    this.layouts.use('');
+  }
+}
+
+/** The part of the chart that must be visible in the whole-chart view. */
+const FRAME = { x0: -20, y0: -20, x1: 1600, y1: 985 } as const;
+
+export function homeCamera(width: number, height: number): Camera {
+  const w = Math.max(80, width - MARGIN * 2);
+  const h = Math.max(80, height - MARGIN * 2);
+  const zoom = Math.min(w / (FRAME.x1 - FRAME.x0), h / (FRAME.y1 - FRAME.y0));
+  // Never so far out that the drawn world runs short on a very wide window.
+  return { x: (FRAME.x0 + FRAME.x1) / 2, y: (FRAME.y0 + FRAME.y1) / 2, zoom: Math.max(zoom, width / 2900) };
+}
+
+export const ZOOM_MAX = 7;
+
+export function clampCamera(cam: Camera, width: number, height: number): Camera {
+  const least = homeCamera(width, height).zoom * 0.9;
+  return {
+    x: Math.min(CHART.width + 60, Math.max(-60, cam.x)),
+    y: Math.min(CHART.height + 40, Math.max(-40, cam.y)),
+    zoom: Math.min(ZOOM_MAX, Math.max(least, cam.zoom)),
+  };
+}
+
+export function createChartRenderer(): ChartRenderer {
+  return new Renderer();
+}

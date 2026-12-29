@@ -10,6 +10,8 @@
 import type { Naming } from '../../core/names';
 import type { History } from '../../core/world';
 
+export { CHART } from '../../core/chart';
+
 /** World units are abstract chart units. The whole chart is `CHART.width` by `CHART.height`. */
 export interface Camera {
   /** Chart point at the centre of the view. */
@@ -38,6 +40,8 @@ export interface Frame {
   hovered?: string | null;
   /** Insets (CSS px) covered by panels, so labels and framing avoid them. */
   inset?: { left: number; right: number; top: number; bottom: number };
+  /** Hold the range ring still, for people who prefer reduced motion. */
+  still?: boolean;
 }
 
 export interface Located {
@@ -59,6 +63,8 @@ export interface ChartRenderer {
   fit(history: History, t: number, width: number, height: number, keys?: readonly string[]): Camera;
   /** The camera that shows the whole chart. */
   home(width: number, height: number): Camera;
+  /** Resolves when fonts and saved airport sites are loaded. Wait for it before the first `draw`. */
+  ready(): Promise<void>;
   /** Free caches. */
   dispose(): void;
 }

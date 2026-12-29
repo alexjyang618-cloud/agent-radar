@@ -129,7 +129,7 @@ function Strip(props: {
       <button className="strip-swarm" aria-expanded={item.open} onClick={() => toggle(item.number)}>
         <FoldMark open={item.open} />
         <span>{item.count} subagents</span>
-        <span className="strip-swarm-count mono">{item.flying > 0 ? `${item.flying} ${item.held ? 'HELD' : 'EN ROUTE'}` : 'RETURNED'}</span>
+        <span className="strip-swarm-count mono">{item.flying > 0 ? `${item.flying} ${item.held ? 'RATE LIMIT' : 'EN ROUTE'}` : 'RETURNED'}</span>
       </button>
     );
   }

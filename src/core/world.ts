@@ -448,14 +448,18 @@ function releaseHold(rec: FlightRecord, t: number, id?: string, byResult = false
   if (s.hold?.id !== undefined) {
     // The hold names the blocked call. Only that call ends it.
     if (id !== undefined && s.hold.id !== id) return;
-  } else if (byResult) {
-    // The hold does not say which call is blocked (hooks do not). A result
-    // ends it only once nothing asked for before the hold could still be the
-    // blocked call; otherwise a quick read finishing beside a blocked command
-    // would clear it. A call known to be running is not blocked, and a
-    // subagent launch stays open for as long as the subagent flies.
+  } else if (byResult || id !== undefined) {
+    // The hold does not say which call is blocked (hooks do not). One call
+    // finishing or starting ends it only once nothing asked for before the
+    // hold could still be the blocked call; otherwise a quick read finishing,
+    // or another call starting, beside a blocked command would clear it. A
+    // call known to be running is not blocked, and a subagent launch stays
+    // open for as long as the subagent flies. Calls from before the current
+    // prompt are stale and do not count.
+    const turn = rec.prompts[rec.prompts.length - 1] ?? 0;
     for (let i = rec.work.length - 1; i >= 0 && i >= rec.work.length - 64; i--) {
       const w = rec.work[i]!;
+      if (w.t0 < turn) break;
       if (w.t1 === undefined && w.t0 <= s.t && !w.started && !w.spawns) return;
     }
   }
@@ -559,6 +563,12 @@ export function applyEvent(h: History, e: RadarEvent): void {
       return;
     }
     case 'hold': {
+      // A session that has ended cannot be waiting, until a new prompt reopens
+      // it. (A hook's hold can be stamped just after the file's last line.)
+      if (rec.closedAt !== undefined && (rec.prompts[rec.prompts.length - 1] ?? 0) <= rec.closedAt) return;
+      // Claude Code also notifies the main session when a subagent is waiting
+      // for permission. That is the subagent's wait, already showing on it.
+      if (e.id === undefined && e.reason === 'permission' && childIsHolding(h, rec)) return;
       const s = lastStatus(rec);
       if (s.status === 'holding' && s.t <= e.t) {
         // Already holding. A second report of the same wait does not restart
@@ -618,11 +628,24 @@ export function applyEvent(h: History, e: RadarEvent): void {
       rec.closedAt = e.t;
       const s = lastStatus(rec);
       if (s.status === 'airborne' || s.status === 'holding') {
-        setStatus(rec, { t: e.t, status: 'parked', outcome: 'done' });
+        // Never filed behind a hold that was stamped a moment later.
+        setStatus(rec, { t: Math.max(e.t, s.t), status: 'parked', outcome: 'done' });
+      }
+      // A session ending ends its subagents too, and any wait they were in.
+      for (const key of rec.children) {
+        if (h.flights.get(key)?.closedAt === undefined) applyEvent(h, { ...e, flight: key });
       }
       return;
     }
   }
+}
+
+function childIsHolding(h: History, rec: FlightRecord): boolean {
+  for (const key of rec.children) {
+    const child = h.flights.get(key);
+    if (child && lastStatus(child).status === 'holding') return true;
+  }
+  return false;
 }
 
 function closeOpenWork(rec: FlightRecord, t: number): void {
@@ -716,8 +739,12 @@ export function descendantsHeardAt(h: History, rec: FlightRecord, t: number, dep
     const child = h.flights.get(key);
     if (!child || child.openedAt > t) continue;
     const ci = lastAt(child.status, t);
-    if (ci >= 0 && child.status[ci]!.status === 'holding') return t;
     const hi = lastNumberAt(child.heard, t);
+    if (ci >= 0 && child.status[ci]!.status === 'holding') {
+      const since = Math.max(child.status[ci]!.t, hi >= 0 ? child.heard[hi]! : 0);
+      // Unless it was abandoned: then it says nothing for anyone.
+      if (t - since <= TUNING.holdAbandonedMs) return t;
+    }
     if (hi >= 0 && child.heard[hi]! > heard) heard = child.heard[hi]!;
     const below = descendantsHeardAt(h, child, t, depth + 1);
     if (below > heard) heard = below;

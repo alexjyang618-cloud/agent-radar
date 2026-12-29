@@ -52,7 +52,8 @@ const T3_WORKTREE = /^(.*?\/\.t3)\/worktrees\/([^/]+)\/[^/]+(?:\/(.*))?$/i;
 const INNER_WORKTREE = /^(.+?)\/(?:\.claude\/worktrees|\.worktrees)\/[^/]+(?:\/(.*))?$/i;
 const SIBLING_WORKTREE = /^(.*\/[^/]+?)[-._]worktrees\/[^/]+(?:\/(.*))?$/i;
 // A home folder, on Windows or as seen from WSL or a Unix path.
-const USER_HOME = /^(?:[a-z]:\/users|\/home|\/users|\/mnt\/[a-z]\/users|\/\/wsl[^/]*\/[^/]+\/home)\/[^/]+$/i;
+const USER_HOME =
+  /^(?:[a-z]:\/users|[a-z]:\/documents and settings|\/home|\/users|\/(?:mnt|cygdrive)\/[a-z]\/users|\/\/[^/]+\/(?:[^/]+\/)?home)\/[^/]+$/i;
 const USER_CLAUDE = /^([a-z]:\/users\/[^/]+\/\.claude)\/(.+)$/i;
 const REPO_CLAUDE = /^(.+?)\/(\.claude(?:\/.*)?)$/i;
 

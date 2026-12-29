@@ -31,7 +31,8 @@ const cache = new WeakMap<FlightRecord, CacheEntry>();
  */
 function stampOf(h: History, rec: FlightRecord): number {
   const last = h.groundStops[h.groundStops.length - 1];
-  return familySize(h, rec, 0) * 4 + h.groundStops.length * 2 + (last?.t1 !== undefined ? 1 : 0) + rec.status.length * 1e9;
+  const stops = h.groundStops.length * 2 + (last?.t1 !== undefined ? 1 : 0) + ((last?.until ?? 0) % 9973) * 8;
+  return familySize(h, rec, 0) * 4 + stops + rec.status.length * 1e9;
 }
 
 function familySize(h: History, rec: FlightRecord, depth: number): number {

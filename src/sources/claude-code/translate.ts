@@ -169,7 +169,12 @@ export class FlightTranslator {
         if (!this.owns(o)) return;
         this.settleEnd();
         this.land(this.lastT, 'interrupted');
-        if (!this.sub) this.shared.exited.add(this.sessionId);
+        if (!this.sub) {
+          this.shared.exited.add(this.sessionId);
+          // The session is over until someone resumes it. Says so, so that a
+          // wait reported a moment later by a hook is not left showing.
+          if (this.opened) this.send({ kind: 'close', t: this.lastT });
+        }
         return;
       default:
         return;
@@ -656,9 +661,17 @@ export function cleanTitle(raw: unknown): string | undefined {
     })
     // A path under a user's folder keeps its last part at most, and a bare home folder nothing.
     .replace(/\b[a-z]:[\\/]users[\\/](?:[^"'<>|\n]*[\\/])?[^\s"'<>|]*/gi, (p) => leafBeyond(p, 3))
-    .replace(/(?<![\w.])\/mnt\/[a-z]\/users\/[^\s"'<>|]*/gi, (p) => leafBeyond(p, 4))
+    .replace(/(?<![\w.])\/(?:mnt|cygdrive)\/[a-z]\/users\/[^\s"'<>|]*/gi, (p) => leafBeyond(p, 4))
+    .replace(/(?<![\w.])\/[a-z]\/users\/[^\s"'<>|]*/gi, (p) => leafBeyond(p, 3))
+    .replace(/\\\\[^\s"'<>|\\]+\\(?:[^\s"'<>|\\]+\\)?home\\[^\s"'<>|]*/gi, (p) => leafBeyond(p, 4))
+    .replace(/\b[a-z]:[\\/]documents and settings[\\/][^\s"'<>|]*/gi, (p) => leafBeyond(p, 5))
     .replace(/(?<![\w.])\/(?:home|Users)\/[^\s"'<>|]*/g, (p) => leafBeyond(p, 2))
     .replace(/(?:\b[a-z]:[\\/]|\\\\|(?<![\w/:.])\/(?=[\w.-]+\/))[^\s"'<>|]*/gi, (p) => p.split(/[\\/]/).filter(Boolean).pop() ?? '')
+    // Things shaped like credentials or addresses are never part of a title.
+    .replace(/\b(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{8,}|AKIA[0-9A-Z]{8,}|xox[a-z]-[A-Za-z0-9-]{8,})\b/g, '')
+    .replace(/\bBearer\s+\S+/gi, '')
+    .replace(/\b(?:password|passwd|pwd|token|secret|api[_-]?key)\s*[=:]\s*\S+/gi, '')
+    .replace(/\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/g, '')
     .replace(/[\s\u0000-\u001f]+/g, ' ')
     .trim();
   const chars = [...s];

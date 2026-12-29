@@ -154,7 +154,7 @@ starts its new course from where it was last drawn, at its normal speed. An
 offset bled away over a second or two was considered, but the gap can be half
 the chart, which is several times faster than anything here flies. Replay and
 export work the course out from event times alone, so a frame there depends on
-nothing but the history and the time. The two can differ for a few seconds
+nothing but the history and the time. The two can differ for a while (measured: usually under twenty seconds, at worst about two minutes)
 after a late event.
 
 ## Everyone who waits has their own air

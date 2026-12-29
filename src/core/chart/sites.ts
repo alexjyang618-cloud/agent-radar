@@ -19,7 +19,7 @@ export interface Site extends Point {
 const main: Array<[number, number]> = [
   [96, 78], [380, 28], [528, 98], [646, 24], [386, 246], [118, 236], [28, 372], [806, 296],
   [556, 372], [198, 452], [444, 452], [600, 478], [58, 520], [236, 616], [520, 640], [648, 706],
-  [388, 616], [76, 768], [440, 836], [332, 748], [200, 884], [534, 890], [258, -8], [480, 312],
+  [388, 616], [76, 768], [440, 836], [332, 748], [200, 884], [534, 890], [262, 18], [480, 312],
 ];
 const spare: Array<[number, number]> = [
   [262, 118], [470, 180], [688, 330], [330, 372], [130, 340], [110, 420], [316, 542], [560, 716],
@@ -39,8 +39,8 @@ export const SITES: readonly Site[] = [
 
 /** Small strips with no name. A diverted flight comes down at the nearest. */
 export const ALTERNATES: readonly Point[] = [
-  { x: 878, y: 284 }, { x: 696, y: 512 }, { x: 706, y: 96 }, { x: 822, y: 838 }, { x: 134, y: 934 }, { x: 306, y: 684 },
-  { x: 316, y: 206 }, { x: 60, y: 178 }, { x: 582, y: 846 }, { x: 1350, y: 468 }, { x: 1374, y: 172 }, { x: 1424, y: 878 },
+  { x: 878, y: 284 }, { x: 696, y: 512 }, { x: 706, y: 96 }, { x: 806, y: 846 }, { x: 150, y: 916 }, { x: 306, y: 684 },
+  { x: 316, y: 206 }, { x: 60, y: 178 }, { x: 566, y: 868 }, { x: 1350, y: 468 }, { x: 1374, y: 172 },
   { x: 24, y: 462 },
 ];
 
@@ -116,14 +116,22 @@ export function fieldFor(id: string, index: number): Field {
 
 const STAND_ORDER = [2, 3, 1, 4, 0, 5];
 /** Distance from the runway to the first row of stands. */
-export const APRON = 18;
+export const APRON = 19;
 
-export function standAt(f: Field, slot: number): Point & { offset: number; along: number } {
-  const along = (STAND_ORDER[slot % 6]! - 2.5) * 13;
-  const offset = APRON + (Math.floor(slot / 6) % 3) * 13;
+/** A stand. Aircraft sit wingtip to wingtip with their noses to the runway. */
+export interface Stand extends Point {
+  heading: number;
+  /** Position in the runway's own terms: to its right, and along it. */
+  offset: number;
+  along: number;
+}
+
+export function standAt(f: Field, slot: number): Stand {
+  const along = (STAND_ORDER[slot % 6]! - 2.5) * 16;
+  const offset = APRON + (Math.floor(slot / 6) % 3) * 16;
   const c = Math.cos(f.runway);
   const s = Math.sin(f.runway);
-  return { x: f.x + c * along - s * offset, y: f.y + s * along + c * offset, offset, along };
+  return { x: f.x + c * along - s * offset, y: f.y + s * along + c * offset, heading: f.runway - Math.PI / 2, offset, along };
 }
 
 /** Fill the ring evenly however many there are: opposite sides first. */

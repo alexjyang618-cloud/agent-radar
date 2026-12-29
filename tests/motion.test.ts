@@ -67,7 +67,7 @@ function checkSmooth(m: Motion, key: string, from: number, to: number): void {
     expect(step, `jump at ${s.toFixed(2)}s`).toBeLessThanOrEqual((key === 'a' ? FLY.speedMax : FLY.chaseMax * 1.35) * dt);
     if (p.speed > 3 && prev.speed > 3) {
       const d = Math.abs(Math.atan2(Math.sin(p.heading - prev.heading), Math.cos(p.heading - prev.heading)));
-      expect(d / dt, `turn at ${s.toFixed(2)}s`).toBeLessThanOrEqual(FLY.turnMax * 1.25);
+      expect(d / dt, `${key} turn at ${s.toFixed(2)}s`).toBeLessThanOrEqual(FLY.turnMax * 1.25);
     }
     expect(Math.abs(p.bank - prev.bank) / dt, `roll at ${s.toFixed(2)}s`).toBeLessThan(3.2);
     prev = p;
@@ -145,7 +145,7 @@ describe('motion', () => {
       const c2 = m.poseAt(key, done)!;
       expect(c2.aboard, `${key} ${Math.hypot(p2.x - c2.x, p2.y - c2.y)}`).toBe(true);
       expect(Math.hypot(p2.x - c2.x, p2.y - c2.y)).toBeLessThan(1e-6);
-      checkSmooth(m, key, 21.5, 95);
+      checkSmooth(m, key, 21.45 + k * 0.05, 95);
     }
   });
 

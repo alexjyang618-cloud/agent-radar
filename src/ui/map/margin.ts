@@ -42,7 +42,7 @@ export function drawMargin(ctx: Canvas2D, v: View, c: Palette): void {
   const yOf = (lat: number) => v.oy + GRID.yOf(lat) * v.zoom;
 
   // The ladder: alternate ticks filled, between two hairlines.
-  ctx.fillStyle = c.line;
+  ctx.fillStyle = c.faint;
   const i0 = Math.floor(GRID.lonAt((l - v.ox) / v.zoom) / tick);
   const i1 = Math.ceil(GRID.lonAt((r - v.ox) / v.zoom) / tick);
   for (let i = i0; i < i1; i++) {
@@ -66,6 +66,7 @@ export function drawMargin(ctx: Canvas2D, v: View, c: Palette): void {
   ctx.strokeStyle = c.line;
   ctx.lineWidth = 1;
   ctx.strokeRect(l - 0.5, t - 0.5, r - l + 1, b - t + 1);
+  ctx.strokeStyle = c.faint;
   ctx.strokeRect(l - LADDER - 0.5, t - LADDER - 0.5, r - l + LADDER * 2 + 1, b - t + LADDER * 2 + 1);
 
   ctx.font = mono(11);
@@ -98,7 +99,9 @@ export function drawMargin(ctx: Canvas2D, v: View, c: Palette): void {
 
 // ------------------------------------------------------------ title block --
 
-export const TITLE = { width: 276, height: 104 } as const;
+const TITLE = { width: 276, height: 104 } as const;
+/** On a small sheet only the scale is kept. */
+const TITLE_SMALL = { width: 212, height: 48 } as const;
 
 /** The largest round number of miles that fits. */
 function scaleMiles(zoom: number, room: number): number {
@@ -107,42 +110,42 @@ function scaleMiles(zoom: number, room: number): number {
   return best;
 }
 
-export function hasTitle(v: View): boolean {
-  return v.right - v.left >= 620 && v.bottom - v.top >= 380;
-}
-
 export function drawTitle(ctx: Canvas2D, v: View, c: Palette, demo: boolean): void {
-  if (!hasTitle(v)) return;
-  const x = Math.round(v.right) - TITLE.width;
-  const y = Math.round(v.bottom) - TITLE.height;
+  const roomy = v.right - v.left >= 900 && v.bottom - v.top >= 560;
+  if (!demo && (v.right - v.left < 480 || v.bottom - v.top < 300)) return;
+  const { width, height } = roomy ? TITLE : TITLE_SMALL;
+  const x = Math.round(v.right) - width;
+  const y = Math.round(v.bottom) - height;
   ctx.fillStyle = c.ink1;
-  ctx.fillRect(x, y, TITLE.width, TITLE.height);
+  ctx.fillRect(x, y, width, height);
   ctx.strokeStyle = c.line;
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(x + 0.5, y + TITLE.height);
+  ctx.moveTo(x + 0.5, y + height);
   ctx.lineTo(x + 0.5, y + 0.5);
-  ctx.lineTo(x + TITLE.width, y + 0.5);
+  ctx.lineTo(x + width, y + 0.5);
   ctx.stroke();
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = c.ivory1;
-  ctx.font = sans(14, true);
-  ctx.fillText('Varrow Coast and Outer Isles', x + 16, y + 26);
-  ctx.font = sans(11);
-  ctx.fillStyle = c.ivory2;
-  ctx.fillText('Invented coast. Soundings in fathoms.', x + 16, y + 44);
+  if (roomy) {
+    ctx.fillStyle = c.ivory1;
+    ctx.font = sans(14, true);
+    ctx.fillText('Varrow Coast and Outer Isles', x + 16, y + 26);
+    ctx.font = sans(11);
+    ctx.fillStyle = c.ivory2;
+    ctx.fillText('Invented coast. Soundings in fathoms.', x + 16, y + 44);
+  }
   if (demo) {
     ctx.font = mono(11, true);
     ctx.fillStyle = c.ivory0;
-    ctx.fillText('DEMO', x + TITLE.width - 16 - textWidth(ctx, mono(11, true), 'DEMO'), y + 84);
+    ctx.fillText('DEMO', x + width - 16 - textWidth(ctx, mono(11, true), 'DEMO'), y + height - 20);
   }
 
-  const miles = scaleMiles(v.zoom, 168);
+  const miles = scaleMiles(v.zoom, roomy ? 168 : 104);
   const w = miles * GRID.mile * v.zoom;
   const bx = x + 16;
-  const by = y + 66;
+  const by = y + height - 38;
   const parts = miles % 4 === 0 || miles % 10 === 0 ? (miles % 20 === 0 || miles % 4 === 0 ? 4 : 5) : miles === 5 ? 5 : miles;
   ctx.strokeStyle = c.ivory2;
   ctx.fillStyle = c.ivory2;

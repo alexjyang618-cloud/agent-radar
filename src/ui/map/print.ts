@@ -17,9 +17,20 @@ interface Prepared {
 
 let prepared: { levels: Prepared[]; hachures: Path2D } | null = null;
 
-function toPath(loops: Float32Array[]): Path2D {
+function toPath(loops: Float32Array[], curved: boolean): Path2D {
   const p = new Path2D();
   for (const l of loops) {
+    if (curved) {
+      // Round each corner through the middles of its sides.
+      const n = l.length;
+      p.moveTo((l[n - 2]! + l[0]!) / 2, (l[n - 1]! + l[1]!) / 2);
+      for (let i = 0; i < n; i += 2) {
+        const j = (i + 2) % n;
+        p.quadraticCurveTo(l[i]!, l[i + 1]!, (l[i]! + l[j]!) / 2, (l[i + 1]! + l[j + 1]!) / 2);
+      }
+      p.closePath();
+      continue;
+    }
     p.moveTo(l[0]!, l[1]!);
     for (let i = 2; i < l.length; i += 2) p.lineTo(l[i]!, l[i + 1]!);
     p.closePath();
@@ -37,13 +48,13 @@ function prepare(): NonNullable<typeof prepared> {
   }
   prepared = {
     hachures,
-    levels: g.levels.map(({ tolerance, shapes }) => ({
+    levels: g.levels.map(({ tolerance, shapes }, i) => ({
       tolerance,
-      shallow: toPath(shapes.shallow),
-      middle: toPath(shapes.middle),
-      deep: toPath(shapes.deep),
-      coast: toPath(shapes.coast),
-      upland: toPath(shapes.upland),
+      shallow: toPath(shapes.shallow, i > 0),
+      middle: toPath(shapes.middle, i > 0),
+      deep: toPath(shapes.deep, i > 0),
+      coast: toPath(shapes.coast, i > 0),
+      upland: toPath(shapes.upland, i > 0),
     })),
   };
   return prepared;
@@ -64,7 +75,7 @@ export function graticule(zoom: number): { step: number; tick: number } {
 export function drawPrint(ctx: Canvas2D, v: View, c: Palette): void {
   const { levels, hachures } = prepare();
   const z = v.zoom;
-  const level = levels.find((l) => l.tolerance * z <= 0.7) ?? levels[levels.length - 1]!;
+  const level = levels.find((l) => l.tolerance * z <= 0.45) ?? levels[levels.length - 1]!;
 
   ctx.fillStyle = c.sea0;
   ctx.fillRect(0, 0, v.width, v.height);
@@ -106,7 +117,9 @@ export function drawPrint(ctx: Canvas2D, v: View, c: Palette): void {
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   ctx.strokeStyle = c.line;
-  // Rivers widen towards the sea.
+  // Rivers widen towards the sea and stop at the shore.
+  ctx.save();
+  ctx.clip(level.coast, 'evenodd');
   for (const r of geography().rivers) {
     const n = r.length / 2;
     ctx.globalAlpha = 0.55;
@@ -120,7 +133,7 @@ export function drawPrint(ctx: Canvas2D, v: View, c: Palette): void {
       ctx.stroke();
     }
   }
-  ctx.globalAlpha = 1;
+  ctx.restore();
   ctx.lineWidth = Math.min(1.6, 1 + z * 0.2) / z;
   ctx.stroke(level.coast);
   ctx.restore();

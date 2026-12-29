@@ -9,7 +9,7 @@ describe('chart', () => {
     const g = geography();
     let sum = 0;
     for (const l of g.levels[2]!.shapes.coast) for (const v of l) sum = (sum * 31 + Math.round(v * 100)) >>> 0;
-    expect(sum).toMatchInlineSnapshot(`3988454280`);
+    expect(sum).toMatchInlineSnapshot(`63234632`);
   });
 
   it('puts every site and alternate on land, well apart', () => {

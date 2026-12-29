@@ -91,7 +91,77 @@ function script(start: number): RadarEvent[] {
     out.push({ t: end + 100, flight: parent, source: 'demo', kind: 'work-end', id: spawnId, ok: true });
   }
 
+  const scene = process.env['RADAR_SCENE'] ?? '';
+  if (scene) out.push(...extra(scene, start, fly));
   return out.sort((a, b) => a.t - b.t);
+}
+
+/** Extra traffic for checking the chart by eye: RADAR_SCENE=states|stop|busy. */
+function extra(scene: string, start: number, fly: (f: string, p: ProjectRef, from: number, s: number, used: number) => number): RadarEvent[] {
+  const out: RadarEvent[] = [];
+  const now = start + 45_000;
+  const put = (flight: string, t: number, body: object) => out.push({ t, flight, source: 'demo', ...body } as RadarEvent);
+  const open = (flight: string, t: number, project: ProjectRef, model: string, parent?: string) => {
+    put(flight, t, { kind: 'open', project, model, parent });
+    put(flight, t + 100, { kind: 'prompt', origin: 'human' });
+  };
+  const other = (i: number): ProjectRef => ({ key: `demo-x${i}`, name: ['saltmarsh', 'ferry-times', 'gannet', 'lamp-room', 'pilot-book', 'long-shore', 'mooring', 'slack-water', 'fathom'][i % 9]! });
+  const reach = (f: string, t: number, project: ProjectRef, area: string) => {
+    put(f, t, { kind: 'work', id: `${f}-${t}`, tool: 'Read', place: { kind: 'project', project, area } });
+    put(f, t + 700, { kind: 'work-end', id: `${f}-${t}`, ok: true });
+    put(f, t + 700, { kind: 'fuel', used: 90_000, window: 200_000, windowGuess: true });
+  };
+  if (scene === 'states' || scene === 'stop') {
+    open('x-hold', start, other(0), 'claude-fable-5-2');
+    reach('x-hold', start + 500, other(0), 'src');
+    put('x-hold', now - 22_000, { kind: 'hold', reason: 'question', certainty: 'observed' });
+    open('x-likely', start, other(1), 'claude-haiku-5-5');
+    reach('x-likely', start + 500, other(1), 'src');
+    put('x-likely', now - 20_000, { kind: 'hold', reason: 'permission', certainty: 'inferred' });
+    open('x-lost', now - 290_000, other(2), 'claude-sonnet-5-6');
+    reach('x-lost', now - 289_000, other(2), 'src');
+    reach('x-lost', now - 270_000, other(2), 'tests');
+    open('x-down', start, other(3), 'claude-opus-5-6');
+    reach('x-down', start + 500, other(3), 'src');
+    put('x-down', now - 24_000, { kind: 'land', outcome: 'error', fault: 'server' });
+    open('x-rough', start, other(4), 'claude-sonnet-5-6');
+    for (let i = 0; i < 14; i++) {
+      const t = start + 1000 + i * 9000;
+      put('x-rough', t, { kind: 'work', id: `r${i}`, tool: 'Bash', place: { kind: 'project', project: other(4), area: i % 2 ? 'src' : 'tests' } });
+      put('x-rough', t + 600, { kind: 'work-end', id: `r${i}`, ok: false });
+    }
+    put('x-rough', start + 1500, { kind: 'refuel' });
+    open('x-tank', start, other(5), 'claude-fable-5-2');
+    reach('x-tank', start + 500, other(5), 'docs');
+    put('x-tank', now - 2000, { kind: 'refuel' });
+    for (let i = 0; i < 4; i++) {
+      const f = `x-park${i}`;
+      open(f, now - 200_000 + i * 900, other(6), ['claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'][i]!);
+      reach(f, now - 198_000 + i * 900, other(6), 'src');
+      put(f, now - 150_000, { kind: 'land', outcome: 'done' });
+    }
+  }
+  if (scene === 'stop') {
+    // Quiet traffic only: any fuel reading would prove the limit had lifted.
+    for (const f of ['demo-main-0', 'demo-main-1', 'demo-main-2']) put(f, now, { kind: 'pulse' });
+    out.length = out.length - 3;
+    for (let i = 0; i < 400; i++) put('x-hold', now + 2000 + i * 100, { kind: 'fault', fault: 'rate_limit', until: now + 3_600_000 });
+  }
+  if (scene === 'busy') {
+    for (let i = 0; i < 6; i++) {
+      const f = `x-lead${i}`;
+      open(f, start + i * 1500, other(i), ['claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'][i % 4]!);
+      fly(f, other(i), start + 2000 + i * 1500, 240, 20_000 * i);
+    }
+    for (let i = 0; i < 48; i++) {
+      const lead = i < 30 ? 0 : 1 + (i % 5);
+      const f = `x-lead${lead}/s${i}`;
+      const t = now + (i < 30 ? 7000 + i * 40 : -20_000 + i * 200);
+      open(f, t, other(lead), 'claude-sonnet-5-6', `x-lead${lead}`);
+      fly(f, other(lead), t + 2500, 120, 5000);
+    }
+  }
+  return out;
 }
 
 export function createDemoAdapter(): SourceAdapter {

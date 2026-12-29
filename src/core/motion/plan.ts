@@ -21,6 +21,7 @@ import {
   Builder,
   FLY,
   HOLD,
+  TAXI,
   comeDown,
   fanOut,
   flyTo,
@@ -43,11 +44,11 @@ export const MOTION = {
   /** Span over which position is averaged. This is what makes rolls gradual. */
   smoothMs: 900,
   /** Size of an aircraft on the ground relative to one in the air. */
-  groundScale: 0.62,
+  groundScale: 0.4,
   /** Longest a subagent takes to get back to its parent. */
-  rejoinMs: 13_000,
+  rejoinMs: 21_000,
   /** The last part of rejoining, while it merges. */
-  mergeMs: 900,
+  mergeMs: 2000,
 } as const;
 
 /** Where airfields are. The caller owns site assignment. */
@@ -225,7 +226,7 @@ export class Motion {
     const p = leg.path;
     const q: PathPoint = { x: 0, y: 0, heading: 0 };
     const outline: number[] = [];
-    const n = 44;
+    const n = 132;
     for (let k = 0; k < n; k++) {
       pointAt(p, p.loopFrom + ((p.length - p.loopFrom) * k) / n, q);
       outline.push(q.x, q.y);
@@ -412,7 +413,7 @@ export class Motion {
         const c = Math.cos(f.runway);
         const s = Math.sin(f.runway);
         const roll = 34;
-        const before = stand.along - stand.offset - roll;
+        const before = stand.along + TAXI.into * 2 - TAXI.exit - roll;
         const path = landAt(start(), { x: f.x + c * before, y: f.y + s * before, heading: f.runway }, roll, stand.offset);
         const ends = path.duration * 1000;
         add('land', 'land', path, { to: home, scale: [now.scale, MOTION.groundScale, Math.max(0, ends - 6200), ends - 1500] });
@@ -424,7 +425,7 @@ export class Motion {
         const spot = this.alternateFor(rec.key, now);
         const path = comeDown(start(), spot);
         const ends = path.duration * 1000;
-        add('divert', goal, path, { scale: [now.scale, 0.8, Math.max(0, ends - 2600), ends] });
+        add('divert', goal, path, { scale: [now.scale, 0.72, Math.max(0, ends - 2600), ends] });
         return;
       }
       case 'holding': {
@@ -495,7 +496,7 @@ export class Motion {
     }
     const h = hashText(key);
     const a = (h % 360) * (Math.PI / 180);
-    const r = 5 + (h % 4) * 3;
+    const r = 19;
     return { x: best.x + Math.cos(a) * r, y: best.y + Math.sin(a) * r };
   }
 
@@ -556,7 +557,7 @@ export class Motion {
       const s = standAt(f, plan.slot);
       out.x = s.x;
       out.y = s.y;
-      out.heading = f.runway;
+      out.heading = s.heading;
       out.v = 0;
       out.scale = MOTION.groundScale;
       out.still = true;
@@ -604,7 +605,8 @@ export class Motion {
       const ey = target.y - y;
       const gap = Math.sqrt(ex * ex + ey * ey);
       const late = n / maxSteps;
-      if (gap < 2.5 || n >= maxSteps) {
+      const lined = Math.abs(wrap(target.heading - h)) < 0.5 || target.v < 4;
+      if ((gap < 2.5 && lined) || n >= maxSteps) {
         c.mergeAt = n;
         break;
       }

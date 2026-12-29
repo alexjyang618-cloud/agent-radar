@@ -361,6 +361,9 @@ export function comeDown(b: Builder, target: { x: number; y: number }): Path {
   return b.stop();
 }
 
+/** How an aircraft gets on and off the runway: turn off, run past the row, turn round into the stand. */
+export const TAXI = { exit: 19, into: 6, speed: 13 } as const;
+
 /** Land along `heading` at `touchdown`, roll out, and turn off onto a stand `offset` to the right. */
 export function landAt(b: Builder, touchdown: PathPoint, roll: number, offset: number): Path {
   rollOut(b);
@@ -372,20 +375,17 @@ export function landAt(b: Builder, touchdown: PathPoint, roll: number, offset: n
     touchdown.heading,
     FLY.speed,
   );
-  const off = offset / 2;
-  const taxi = Math.min(12, off * 1.35);
-  b.line(roll, taxi, taxi);
-  const quarter = (Math.PI / 2) * off;
-  const mid = Math.sqrt(taxi * taxi * 0.5);
-  if (quarter > 0) b.arc(off, 1, Math.PI / 2, mid).arc(off, -1, Math.PI / 2, 0);
+  b.line(roll, TAXI.speed, TAXI.speed);
+  b.arc(TAXI.exit, 1, Math.PI / 2, 8);
+  b.line(offset - TAXI.exit, 8, 8);
+  b.arc(TAXI.into, 1, Math.PI, 0);
   return b.stop();
 }
 
 /** Leave a stand: ease onto the runway centreline, then roll. Continue with another leg. */
 export function rollFromStand(b: Builder, offset: number, roll: number): Builder {
-  const off = offset / 2;
-  const taxi = Math.min(14, off * 1.55);
-  b.arc(off, -1, Math.PI / 2, taxi * 0.72).arc(off, 1, Math.PI / 2, taxi);
+  b.line(offset - TAXI.exit, 8, 8);
+  b.arc(TAXI.exit, 1, Math.PI / 2, TAXI.speed + 3);
   return b.line(roll, FLY.speed, FLY.speed);
 }
 

@@ -1,14 +1,14 @@
 /** Draws one frame of the chart and its traffic. See `api.ts` for the rules. */
 
-import { CHART } from '../../core/chart';
+import { ALTERNATES, CHART } from '../../core/chart';
 import { MOTION, Motion, type Pose } from '../../core/motion';
 import { elapsed, fuelText, statusWord } from '../../core/words';
 import { airportIdForPlace, flightAt, TUNING, worldAt, type Airport, type FlightView, type History, type WorldView } from '../../core/world';
 import type { Naming } from '../../core/names';
 import type { Camera, Canvas2D, ChartRenderer, Frame, Located } from './api';
-import { BlockLayouts, MARK_MS, spotOffset, type BlockItem, type Scene } from './blocks';
-import { drawFields } from './fields';
-import { Occupied, textWidth } from './labels';
+import { BlockLayouts, crowded, MARK_MS, spotOffset, type BlockItem, type Scene } from './blocks';
+import { drawFields, layoutAirportLabels, print, type AirportLabel } from './fields';
+import { Occupied, textWidth, type Box } from './labels';
 import { BAND, drawGroundStop, drawMargin, drawTitle } from './margin';
 import { fontsReady, mono, readPalette, type Palette } from './palette';
 import { drawLettering, drawPrint } from './print';
@@ -19,6 +19,8 @@ import { MARGIN, symbolScale, viewOf, type View } from './view';
 const TRAIL = { everyMs: 1000, dots: 10 } as const;
 const RING_MS = 4200;
 const LINE = 14;
+/** Subagents are drawn a little smaller than a flight of the same type. */
+const CHILD = 0.8;
 
 interface Line {
   text: string;
@@ -68,6 +70,8 @@ function presence(v: FlightView, t: number): number {
   return a;
 }
 
+const short = (lines: Line[], v: FlightView): boolean => lines.length === 1 && v.depth > 0;
+
 class Renderer implements ChartRenderer {
   private c: Palette = readPalette();
   private base: OffscreenCanvas | null = null;
@@ -77,6 +81,8 @@ class Renderer implements ChartRenderer {
   private worldsOf: History | null = null;
   private trail = new Map<string, Pose | null>();
   private trailOf = '';
+  private labels: AirportLabel[] = [];
+  private labelsKey = '';
   private layouts = new BlockLayouts();
   private ids = new WeakMap<object, number>();
   private nextId = 1;
@@ -106,6 +112,7 @@ class Renderer implements ChartRenderer {
     const v = viewOf(f);
     const motion = this.motion(history);
     const world = worldAt(history, t);
+    const blocksIn = world.groundStop ? { ...v, top: v.top + BAND } : v;
     this.measure = ctx;
     if (this.worldsOf !== history) {
       this.worldsOf = history;
@@ -135,7 +142,7 @@ class Renderer implements ChartRenderer {
       const y = v.oy + p.y * v.zoom;
       const alpha = presence(view, t) * (view.parent ? smooth((p.scale - 0.4) / 0.35) : 1);
       if (alpha <= 0.01) continue;
-      const size = LENGTH[shapeFor(view.airframe)] * k * p.scale;
+      const size = LENGTH[shapeFor(view.airframe)] * k * p.scale * (view.depth > 0 ? CHILD : 1);
       const full = view.key === f.selected || view.key === f.hovered;
       const lines = this.linesFor(view, p, t, airports, naming, full, v.zoom, selected !== undefined && !family.has(view.key));
       craft.push({ v: view, p, x, y, size, alpha, lines });
@@ -144,8 +151,8 @@ class Renderer implements ChartRenderer {
     if (selected) this.drawFamily(ctx, v, craft, selected.key, selected.parent, motion, t);
     this.drawTrails(ctx, v, craft, motion, t, f);
     this.drawHolds(ctx, v, craft, motion, t, f.still === true);
-    this.drawCraft(ctx, craft, f, selected !== undefined ? family : null);
-    this.drawBlocks(ctx, v, craft, f, motion);
+    this.drawCraft(ctx, v, craft, f, selected !== undefined ? family : null);
+    this.drawBlocks(ctx, blocksIn, craft, f, motion);
 
     if (world.groundStop) drawGroundStop(ctx, v, this.c, world.groundStop);
     drawTitle(ctx, v, this.c, isDemo(history));
@@ -207,10 +214,10 @@ class Renderer implements ChartRenderer {
     if (head) {
       ctx.strokeStyle = c.ivory2;
       ctx.lineWidth = 0.75;
-      ctx.globalAlpha = 0.55;
+      const links = craft.filter((x) => x.v.parent === headKey && (parent === undefined || x.v.key === key));
+      ctx.globalAlpha = links.length > 8 ? 0.28 : 0.6;
       ctx.beginPath();
-      for (const x of craft) {
-        if (x.v.parent !== headKey) continue;
+      for (const x of links) {
         const dx = x.x - head.x;
         const dy = x.y - head.y;
         const d = Math.sqrt(dx * dx + dy * dy);
@@ -275,11 +282,12 @@ class Renderer implements ChartRenderer {
         continue;
       }
       ctx.fillStyle = ink;
-      for (let i = 0; i < TRAIL.dots; i++) {
+      const dots = x.v.depth > 0 ? 6 : TRAIL.dots;
+      for (let i = 0; i < dots; i++) {
         const at = newest - i * TRAIL.everyMs;
         const p = this.pastPose(motion, key, at);
         if (!p || p.aboard || p.scale < 0.85) break;
-        const age = (t - at) / (TRAIL.dots * TRAIL.everyMs);
+        const age = (t - at) / (dots * TRAIL.everyMs);
         if (age >= 1) break;
         const dx = v.ox + p.x * v.zoom;
         const dy = v.oy + p.y * v.zoom;
@@ -318,7 +326,7 @@ class Renderer implements ChartRenderer {
       }
       // The range ring: drawn from the centre of the hold outwards, slowly.
       const inner = 24;
-      const outer = 104;
+      const outer = Math.max(104, 62 * v.zoom);
       const wave = still ? [0.45] : [((since / RING_MS) % 1 + 1) % 1, ((since / RING_MS + 0.5) % 1 + 1) % 1];
       for (const w of wave) {
         ctx.lineWidth = 1.75;
@@ -333,7 +341,7 @@ class Renderer implements ChartRenderer {
     ctx.globalAlpha = 1;
   }
 
-  private drawCraft(ctx: Canvas2D, craft: Craft[], f: Frame, family: Set<string> | null): void {
+  private drawCraft(ctx: Canvas2D, vw: View, craft: Craft[], f: Frame, family: Set<string> | null): void {
     const { c } = this;
     this.hits = [];
     ctx.lineJoin = 'round';
@@ -347,7 +355,7 @@ class Renderer implements ChartRenderer {
       if (view.status === 'lost') {
         ctx.strokeStyle = c.ivory1;
         ctx.lineWidth = 1.1;
-        ctx.setLineDash([2.5, 2]);
+        ctx.setLineDash([3, 1.6]);
         ctx.stroke();
         ctx.setLineDash([]);
       } else {
@@ -357,15 +365,19 @@ class Renderer implements ChartRenderer {
         ctx.fill();
       }
       if (view.status === 'diverted' && p.still) {
-        // Down at an alternate: a cross drawn over the strip.
-        const r = x.size * 0.8;
+        // Down at an alternate: the strip itself is crossed out.
+        let at = ALTERNATES[0]!;
+        for (const a of ALTERNATES) if (Math.hypot(a.x - p.x, a.y - p.y) < Math.hypot(at.x - p.x, at.y - p.y)) at = a;
+        const cx = vw.ox + at.x * vw.zoom;
+        const cy = vw.oy + at.y * vw.zoom;
+        const r = 7 * symbolScale(vw.zoom);
         ctx.strokeStyle = c.red;
         ctx.lineWidth = 1.75;
         ctx.beginPath();
-        ctx.moveTo(x.x - r, x.y - r);
-        ctx.lineTo(x.x + r, x.y + r);
-        ctx.moveTo(x.x + r, x.y - r);
-        ctx.lineTo(x.x - r, x.y + r);
+        ctx.moveTo(cx - r, cy - r);
+        ctx.lineTo(cx + r, cy + r);
+        ctx.moveTo(cx + r, cy - r);
+        ctx.lineTo(cx - r, cy + r);
         ctx.stroke();
       }
       if (isSelected) {
@@ -447,6 +459,16 @@ class Renderer implements ChartRenderer {
     return w;
   }
 
+  /** Label positions for a set of airports. New airports are rare, so the last answer usually stands. */
+  private airportLabels(airports: Airport[], zoom: number, h: History, naming: Naming): AirportLabel[] {
+    const key = `${this.id(h)}|${this.id(naming)}|${zoom}|${airports.length}`;
+    if (key !== this.labelsKey) {
+      this.labelsKey = key;
+      this.labels = layoutAirportLabels(this.measure!, zoom, airports, sitesFor(h).field, naming);
+    }
+    return this.labels;
+  }
+
   private sizeOf(lines: Line[]): { w: number; h: number } {
     let w = 0;
     for (const l of lines) w = Math.max(w, textWidth(this.measure!, l.font, l.text) + (l.tanker ? 14 : 0));
@@ -471,21 +493,25 @@ class Renderer implements ChartRenderer {
         if (!p || p.aboard) continue;
         const full = view.key === f.selected || view.key === f.hovered;
         const lines = this.linesFor(view, p, at, airports, naming, full, zoom, false);
-        const r = (LENGTH[shapeFor(view.airframe)] * k * p.scale) / 2;
+        const r = (LENGTH[shapeFor(view.airframe)] * k * p.scale * (view.depth > 0 ? CHILD : 1)) / 2;
         if (lines.length === 0) {
-          items.push({ key: view.key, x: p.x * zoom, y: p.y * zoom, r: r * 0.7, w: 0, h: 0, first: false, prefer: 0 });
+          items.push({ key: view.key, x: p.x * zoom, y: p.y * zoom, r: r * 0.7, w: 0, h: 0, near: false, first: false, prefer: 0 });
           continue;
         }
         const s = this.sizeOf(lines);
         // Lean away from the direction of flight, so the block is not flown over.
-        items.push({ key: view.key, x: p.x * zoom, y: p.y * zoom, r, w: s.w, h: s.h, first: view.status === 'holding' || full, prefer: view.flightNumber % 2 });
+        items.push({ key: view.key, x: p.x * zoom, y: p.y * zoom, r, w: s.w, h: s.h, near: short(lines, view), first: view.status === 'holding' || full, prefer: view.flightNumber % 2 });
       }
       const sites = sitesFor(history);
-      const reach = 13 * k;
-      const fixed = w.airports.map((a) => {
+      const reach = 9 * k;
+      const fixed: Box[] = w.airports.map((a) => {
         const s = sites.field(a.id);
-        return { x: s.x * zoom - reach, y: s.y * zoom - reach, w: reach * 2 + 30, h: reach * 2 };
+        return { x: s.x * zoom - reach, y: s.y * zoom - reach, w: reach * 2, h: reach * 2 };
       });
+      for (const l of this.airportLabels(w.airports, zoom, history, naming)) {
+        fixed.push(l.codeBox);
+        if (l.nameBox) fixed.push(l.nameBox);
+      }
       return { items, fixed };
     };
     if (craft.every((x) => x.lines.length === 0)) return;
@@ -498,14 +524,19 @@ class Renderer implements ChartRenderer {
       if (x.lines.length === 0) continue;
       const { w, h } = this.sizeOf(x.lines);
       const r = x.size / 2;
-      const b = spotOffset(to.get(x.v.key) ?? x.v.flightNumber % 2, r, w, h);
-      const a = spotOffset(from.get(x.v.key) ?? to.get(x.v.key) ?? x.v.flightNumber % 2, r, w, h);
-      const bx = Math.round((x.x + a.x + (b.x - a.x) * mix) * v.dpr) / v.dpr;
-      const by = Math.round((x.y + a.y + (b.y - a.y) * mix) * v.dpr) / v.dpr;
+      // A swarm's letters are only useful where there is room to read them.
+      if (short(x.lines, x.v) && crowded(to.get(x.v.key))) continue;
+      const b = spotOffset(to.get(x.v.key) ?? x.v.flightNumber % 2, r, w, h, short(x.lines, x.v));
+      const a = spotOffset(from.get(x.v.key) ?? to.get(x.v.key) ?? x.v.flightNumber % 2, r, w, h, short(x.lines, x.v));
+      if (x.x < v.left - 6 || x.x > v.right + 6 || x.y < v.top - 6 || x.y > v.bottom + 6) continue;
+      // Slide along the neatline rather than under it.
+      const px = Math.min(v.right - w - 6, Math.max(v.left + 6, x.x + a.x + (b.x - a.x) * mix));
+      const py = Math.min(v.bottom - h - 6, Math.max(v.top + 6, x.y + a.y + (b.y - a.y) * mix));
+      const bx = Math.round(px * v.dpr) / v.dpr;
+      const by = Math.round(py * v.dpr) / v.dpr;
 
       // The leader runs from the aircraft to the nearest point of the block.
-      const short = x.lines.length === 1 && x.v.depth > 0;
-      if (!short) {
+      if (!short(x.lines, x.v)) {
         const nx = Math.min(bx + w + 3, Math.max(bx - 3, x.x));
         const ny = Math.min(by + h - 2, Math.max(by + 4, x.y));
         const dx = nx - x.x;
@@ -527,7 +558,7 @@ class Renderer implements ChartRenderer {
         const y = by + i * LINE + 11;
         ctx.font = l.font;
         ctx.fillStyle = l.ink;
-        ctx.fillText(l.text, bx, y);
+        print(ctx, v, c, l.text, bx, y);
         if (l.tanker) {
           // A boom and drogue: taking on fuel.
           const tx = bx + textWidth(ctx, l.font, l.text) + 5;
@@ -608,7 +639,7 @@ class Renderer implements ChartRenderer {
 }
 
 /** The part of the chart that must be visible in the whole-chart view. */
-const FRAME = { x0: -20, y0: -20, x1: 1600, y1: 985 } as const;
+const FRAME = { x0: -20, y0: -34, x1: 1604, y1: 1022 } as const;
 
 export function homeCamera(width: number, height: number): Camera {
   const w = Math.max(80, width - MARGIN * 2);
@@ -618,7 +649,7 @@ export function homeCamera(width: number, height: number): Camera {
   return { x: (FRAME.x0 + FRAME.x1) / 2, y: (FRAME.y0 + FRAME.y1) / 2, zoom: Math.max(zoom, width / 2900) };
 }
 
-export const ZOOM_MAX = 7;
+export const ZOOM_MAX = 5;
 
 export function clampCamera(cam: Camera, width: number, height: number): Camera {
   const least = homeCamera(width, height).zoom * 0.9;

@@ -13,18 +13,18 @@ const SEED = 4127;
 /** The part of the world the camera frames. Land and sea continue past it. */
 export const CHART = { width: 1600, height: 1000 } as const;
 /** How far the drawn world extends. */
-export const EXTENT = { x0: -680, y0: -460, x1: 2280, y1: 1460 } as const;
+export const EXTENT = { x0: -1000, y0: -460, x1: 2280, y1: 1460 } as const;
 
 // ------------------------------------------------------------ hand shapes --
 
 const MAINLAND: ReadonlyArray<readonly [number, number]> = [
-  [-1200, -900], [560, -900], [585, -420], [640, -260], [612, -130], [668, -40], [690, 60], [742, 118],
+  [-1500, -900], [560, -900], [585, -420], [640, -260], [612, -130], [668, -40], [690, 60], [742, 118],
   [700, 168], [610, 172], [548, 196], [520, 238], [566, 282], [660, 286], [752, 262], [838, 240],
   [908, 262], [922, 300], [862, 330], [770, 346], [694, 372], [656, 408], [676, 452], [722, 486],
   [716, 530], [640, 548], [545, 540], [450, 520], [352, 512], [448, 548], [540, 578], [632, 602],
   [712, 640], [752, 700], [728, 766], [662, 796], [604, 778], [572, 806], [606, 858], [596, 918],
   [536, 950], [452, 936], [392, 898], [318, 902], [262, 946], [176, 964], [92, 930], [10, 948],
-  [-90, 1010], [-240, 1030], [-420, 1110], [-1200, 1180],
+  [-90, 1010], [-240, 1030], [-420, 1110], [-1500, 1180],
 ];
 
 /** Ellipses: centre, half length, half width, tilt in degrees. */
@@ -54,7 +54,7 @@ const BANKS: ReadonlyArray<readonly [number, number, number, number]> = [
 ];
 
 const RIVERS: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = [
-  [[360, 514], [318, 498], [286, 462], [262, 420], [250, 372]],
+  [[428, 524], [384, 512], [318, 498], [286, 462], [262, 420], [250, 372]],
   [[318, 498], [262, 520], [204, 516], [150, 548], [108, 632]],
   [[528, 236], [470, 214], [430, 170], [414, 110], [372, 60], [350, -20], [300, -120]],
   [[584, 800], [520, 780], [470, 736], [404, 724], [352, 690]],
@@ -184,10 +184,12 @@ function build(): Geography {
   const land = makeGrid(
     3.2,
     (x, y) => {
-      const wx = x + noise(x / 70, y / 70, SEED + 1) * 13 + noise(x / 26, y / 26, SEED + 3) * 5;
-      const wy = y + noise(x / 70, y / 70, SEED + 2) * 13 + noise(x / 26, y / 26, SEED + 4) * 5;
+      // Bend the hand shapes first, then fray their edges.
+      const wx = x + noise(x / 64, y / 64, SEED + 1) * 20 + noise(x / 24, y / 24, SEED + 3) * 9;
+      const wy = y + noise(x / 64, y / 64, SEED + 2) * 20 + noise(x / 24, y / 24, SEED + 4) * 9;
       let f = sample(mass, wx, wy);
-      if (f > -60 && f < 60) f += fbm(x, y, 34, 3, SEED + 9) * 9;
+      if (f > -60 && f < 60) f += fbm(x, y, 40, 5, SEED + 9) * 13 * (0.55 + 0.45 * noise(x / 150, y / 150, SEED + 11));
+      if (f > -30 && f < 30) f += noise(x / 11, y / 11, SEED + 13) * 3.6 + noise(x / 5.5, y / 5.5, SEED + 14) * 2;
       for (const l of LAKES) f = Math.min(f, -ellipse(wx, wy, l) + fbm(x, y, 18, 2, SEED + 5) * 3);
       return f;
     },
@@ -222,13 +224,13 @@ function build(): Geography {
   );
 
   const tidy = (loops: Loop[], least: number) => loops.filter((l) => loopArea(l) > least);
-  const coast = tidy(contour(land, 0), 26);
+  const coast = tidy(contour(land, 0), 110);
   const shallow = tidy(contour(sea, -15), 160);
   const middle = tidy(contour(sea, -52), 700);
   const deep = tidy(contour(sea, -118), 3000);
   const upland = tidy(contour(relief, 0.3), 500);
 
-  const levels = [2.2, 0.9, 0.3].map((tolerance) => {
+  const levels = [1.1, 0.5, 0.2].map((tolerance) => {
     const cut = (l: Loop[]) => l.map((p) => simplify(p, tolerance));
     return {
       tolerance,
@@ -252,8 +254,8 @@ function river(line: ReadonlyArray<readonly [number, number]>, index: number): F
   const at = (i: number) => line[Math.min(line.length - 1, Math.max(0, i))]!;
   for (let i = 0; i < line.length - 1; i++) {
     const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
-    for (let k = 0; k < 14; k++) {
-      const f = k / 14;
+    for (let k = 0; k < 26; k++) {
+      const f = k / 26;
       const spline = (p0: number, p1: number, p2: number, p3: number) =>
         p1 + 0.5 * f * (p2 - p0 + f * (2 * p0 - 5 * p1 + 4 * p2 - p3 + f * (3 * (p1 - p2) + p3 - p0)));
       const x = spline(a[0], b[0], c[0], d[0]);
@@ -276,9 +278,11 @@ function nearSite(x: number, y: number, r: number): boolean {
 function hachures(relief: Grid): Float32Array {
   const out: number[] = [];
   const levels: Array<[number, number]> = [
-    [0.4, 6],
-    [0.56, 5.4],
-    [0.72, 4.8],
+    [0.34, 5.6],
+    [0.45, 5.2],
+    [0.56, 4.8],
+    [0.67, 4.4],
+    [0.78, 4],
   ];
   for (const [level, spacing] of levels) {
     for (const loop of contour(relief, level)) {
@@ -299,7 +303,7 @@ function hachures(relief: Grid): Float32Array {
           const gy = sample(relief, x, y + 5) - sample(relief, x, y - 5);
           const g = Math.sqrt(gx * gx + gy * gy);
           if (g < 0.03 || nearSite(x, y, 40)) continue;
-          const reach = Math.min(11, 3 + g * 42) * (0.75 + 0.5 * hash2(Math.round(x * 4), Math.round(y * 4), SEED));
+          const reach = Math.min(9.5, 2.5 + g * 36) * (0.75 + 0.5 * hash2(Math.round(x * 4), Math.round(y * 4), SEED));
           out.push(x, y, x - (gx / g) * reach, y - (gy / g) * reach);
         }
       }

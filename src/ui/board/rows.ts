@@ -3,7 +3,7 @@
 import { modelLabel } from '../../core/airframe';
 import type { FlightView, WorldView } from '../../core/world';
 import { clockTime, elapsedShort, fuelText, placeWords, remarkWord, statusSentence, statusWord } from '../../core/words';
-import { groupFlights, SWARM_LIMIT, type Family } from './families';
+import { groupFlights, shownSince, SWARM_LIMIT, type Family } from './families';
 import type { ColumnId } from './layout';
 
 /** Which ink a cell is printed in. The numbers index the glyph atlas. */
@@ -51,7 +51,7 @@ function flightRow(v: FlightView, world: WorldView, block: string): BoardRow {
   const from = placeWords({ kind: 'here' }, world.airports, v.home).code;
   // A flight on the ground is not going anywhere, so its destination is blank.
   const to = v.status === 'parked' ? { code: '', detail: '' } : placeWords(v.place, world.airports, v.home);
-  const age = elapsedShort(world.t - v.statusSince);
+  const age = elapsedShort(world.t - shownSince(v, world.groundStop));
   return {
     id: v.key,
     flight: v.key,
@@ -98,7 +98,7 @@ function swarmRow(family: Family, head: string, world: WorldView, block: string)
       fuel: '',
       status: flying.length > 0 ? statusWord(flying[0]!) : 'RETURNED',
       remarks: `${all.length} SUBAGENTS`,
-      age: elapsedShort(world.t - departed),
+      age: elapsedShort(world.t - (flying[0]?.groundStopped && world.groundStop ? Math.max(departed, world.groundStop.since) : departed)),
     },
     ink: flying.length > 0 ? INK.bright : INK.quiet,
     detailInk: flying.length > 0 ? INK.plain : INK.quiet,

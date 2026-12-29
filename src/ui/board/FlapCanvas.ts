@@ -65,6 +65,8 @@ export class FlapCanvas {
   private tileW = 0;
   private tileH = 0;
   private hinge = 1;
+  /** Small type keeps its characters whole at rest: the hinge shows only beside them. */
+  private hingeBehind = false;
   /** Until the first values arrive after a layout, cells are placed without a full turn. */
   private opening = true;
   private everShown = false;
@@ -84,7 +86,8 @@ export class FlapCanvas {
     const gap = Math.max(1, Math.round(dpr));
     this.tileW = Math.round(g.cellW * dpr) - gap;
     this.tileH = Math.round(g.cellH * dpr);
-    this.hinge = Math.max(1, Math.floor((g.type >= 40 ? 2 : 1) * dpr));
+    this.hinge = Math.max(1, Math.floor(dpr));
+    this.hingeBehind = g.type < 28;
     this.atlas = this.buildAtlas(g.type * dpr);
     this.turning.clear();
     this.strips = g.strips.map((s) =>
@@ -99,15 +102,18 @@ export class FlapCanvas {
   }
 
   /** Set one strip's text. `text` must be exactly as long as the strip. */
-  setText(index: number, text: string, ink: number, order: number): void {
+  setText(index: number, text: string, ink: number, order: number, instant = false): void {
     const strip = this.strips[index];
     if (!strip) return;
     const now = performance.now();
-    const jump = this.still.matches || (this.opening && this.everShown);
+    const jump = instant || this.still.matches || (this.opening && this.everShown);
     strip.forEach((p, i) => {
-      if (!aim(p.cell, text[i] ?? ' ', ink, now + (order + i) * STAGGER_MS)) return;
+      const moves = aim(p.cell, text[i] ?? ' ', ink, now + (order + i) * STAGGER_MS);
+      // A cell caught mid-turn when motion is switched off has to land too.
+      if (!moves && !(jump && this.turning.has(p))) return;
       if (jump) {
         settle(p.cell);
+        this.turning.delete(p);
         this.drawStill(p);
         return;
       }
@@ -131,6 +137,7 @@ export class FlapCanvas {
 
   private step = (): void => {
     const now = performance.now();
+    this.ctx.fillStyle = this.token('--ink-0');
     for (const p of this.turning) {
       const progress = advance(p.cell, now);
       if (progress < 0) {
@@ -179,6 +186,8 @@ export class FlapCanvas {
       const tall = Math.round((h - lower) * reach);
       if (tall > 0) ctx.drawImage(atlas, bx, by + lower, w, h - lower, x, y + lower, w, tall);
     }
+    // While a flap is turning the hinge always shows as a full cut.
+    if (this.hingeBehind) ctx.fillRect(x, y + half, w, this.hinge);
   }
 
   private token(name: string): string {
@@ -193,12 +202,17 @@ export class FlapCanvas {
     const c = atlas.getContext('2d', { alpha: false })!;
     const half = Math.floor((h - this.hinge) / 2);
     const lower = half + this.hinge;
+    const cut = (y: number) => {
+      c.fillStyle = this.token('--ink-0');
+      c.fillRect(0, y + half, atlas.width, lower - half);
+    };
     c.fillStyle = this.token('--ink-2');
     c.fillRect(0, 0, atlas.width, atlas.height);
     c.textAlign = 'left';
     c.textBaseline = 'alphabetic';
     INKS.forEach((ink, row) => {
       const y = row * h;
+      if (this.hingeBehind) cut(y);
       c.font = `${ink.weight} ${typePx}px ${this.token('--mono')}`;
       c.fillStyle = this.token(ink.token);
       const cap = c.measureText('H').actualBoundingBoxAscent;
@@ -216,9 +230,8 @@ export class FlapCanvas {
         c.fillText(char, Math.round(i * w + (w - (m.actualBoundingBoxRight - ink0)) / 2 - ink0), baseline);
         c.restore();
       });
-      // The hinge cuts through the character, as it does on a real flap.
-      c.fillStyle = this.token('--ink-0');
-      c.fillRect(0, y + half, atlas.width, lower - half);
+      // Large type can take the cut through the character that a real flap has.
+      if (!this.hingeBehind) cut(y);
     });
     return atlas;
   }

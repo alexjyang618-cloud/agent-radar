@@ -53,8 +53,8 @@ const COLUMNS: readonly Column[] = [
   { id: 'waypoint', label: '', cells: 10, align: 'left', drum: 'text' },
   { id: 'aircraft', label: 'Aircraft', cells: 10, align: 'left', drum: 'text' },
   { id: 'fuel', label: 'Fuel', cells: 5, align: 'right', drum: 'fuel' },
-  { id: 'status', label: 'Status', cells: 10, align: 'left', drum: 'text' },
-  { id: 'age', label: 'For', cells: 6, align: 'right', drum: 'age' },
+  { id: 'status', label: 'Status', cells: 11, align: 'left', drum: 'text' },
+  { id: 'age', label: 'For', cells: 7, align: 'right', drum: 'age' },
   { id: 'remarks', label: 'Remarks', cells: 17, align: 'left', drum: 'text' },
 ];
 
@@ -112,9 +112,14 @@ function fitColumns(scale: Scale, width: number, columns: readonly Column[]): Pl
   return placed;
 }
 
+/** Tall enough for the title, set solid as the ground stop plate, to clear its edges. */
+export function headerHeight(scale: Scale): number {
+  return Math.max(scale.cellH, 40);
+}
+
 function rowsFor(scale: Scale, height: number): { rows: number; headerY: number; labelsY: number; rowsY: number } {
   const headerY = scale.margin / 2;
-  const labelsY = headerY + Math.max(scale.cellH, 40) + scale.margin / 2;
+  const labelsY = headerY + headerHeight(scale) + scale.margin / 2;
   const rowsY = labelsY + 28;
   const room = height - rowsY - scale.margin / 2;
   const rows = Math.max(1, Math.floor(room / scale.pitch));

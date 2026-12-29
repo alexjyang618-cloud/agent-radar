@@ -53,8 +53,13 @@
   background: var(--ivory-0);
 }
 
-.board-header[data-stop='true'] :is(h1, p, .board-demo, .board-button) {
+.board-header[data-stop='true'] :is(h1, p, .link) {
   color: var(--ink-0);
+}
+
+.board-header .link {
+  font-size: inherit;
+  line-height: inherit;
 }
 
 .board-controls {
@@ -62,27 +67,6 @@
   align-self: stretch;
   gap: var(--s-6);
   margin-left: auto;
-}
-
-.board-demo {
-  align-self: center;
-  color: var(--ivory-1);
-}
-
-.board-button {
-  color: var(--ivory-1);
-  text-decoration: underline;
-  text-decoration-color: var(--rule-2);
-  text-underline-offset: 4px;
-}
-
-.board-button:hover {
-  color: var(--ivory-0);
-  text-decoration-color: currentColor;
-}
-
-.board-header[data-stop='true'] .board-button {
-  text-decoration-color: currentColor;
 }
 
 .board-labels {

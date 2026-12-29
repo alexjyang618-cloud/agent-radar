@@ -73,6 +73,11 @@ than three calm subagents become one line. Live destinations stay up for at
 least five seconds so a busy agent does not make the board chatter; status and
 remarks never wait, and replay is exact.
 
+A flight keeps its row until the next page turn, because a row that moves has
+to turn every flap in it. A flight that leaves leaves its row blank until then.
+Only a new holding or failed flight lays the board out early. Replay above 8x
+sets values without flaps.
+
 ## Replay is marked by inverting the clock
 
 Amber and red already mean something, so replay is shown by turning the clock

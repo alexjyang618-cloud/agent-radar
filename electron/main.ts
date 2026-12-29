@@ -2,9 +2,9 @@
  * Electron main process: one window, the engine, and the bridge between them.
  */
 
-import { app, BrowserWindow, Menu, screen } from 'electron';
+import { app, BrowserWindow, dialog, Menu, screen } from 'electron';
 import path from 'node:path';
-import type { EngineMode } from '../src/core/events';
+import type { EngineMode, PreciseState } from '../src/core/events';
 import { createEngine } from '../src/engine/create';
 import type { Engine } from '../src/engine/engine';
 import { registerIpc } from './ipc';
@@ -32,6 +32,38 @@ function initialMode(): EngineMode | undefined {
   if (process.argv.includes('--demo')) return 'demo';
   if (process.argv.includes('--live')) return 'live';
   return undefined;
+}
+
+type PreciseCommand = 'install' | 'uninstall' | 'status';
+
+/**
+ * Precise mode can also be changed from a command line or a shortcut:
+ * `--precise-install`, `--precise-uninstall`, `--precise-status`.
+ */
+function preciseCommand(argv: readonly string[]): PreciseCommand | null {
+  if (argv.includes('--precise-install')) return 'install';
+  if (argv.includes('--precise-uninstall')) return 'uninstall';
+  if (argv.includes('--precise-status')) return 'status';
+  return null;
+}
+
+/** Run one Precise mode command and say what happened. The command is the user's own request. */
+async function runPreciseCommand(e: Engine, command: PreciseCommand): Promise<void> {
+  let state: PreciseState;
+  try {
+    state = command === 'status' ? await e.precise.state() : await e.precise[command]();
+  } catch {
+    state = { installed: false, message: 'Precise mode could not be changed.' };
+  }
+  const message = state.installed ? 'Precise mode is on.' : 'Precise mode is off.';
+  // Tests set RADAR_QUIET so nothing waits on a button.
+  if (process.env.RADAR_QUIET) {
+    process.stdout.write(`${message} ${state.message ?? ''}\n`);
+    return;
+  }
+  const options = { type: 'none' as const, title: 'Agent Radar', message, detail: state.message, buttons: ['OK'] };
+  if (win) await dialog.showMessageBox(win, options);
+  else await dialog.showMessageBox(options);
 }
 
 /** Saves bounds as they change, so even a killed app remembers where it was. */
@@ -173,7 +205,12 @@ function start(): void {
   Menu.setApplicationMenu(null);
   lockDownProcess();
 
-  app.on('second-instance', focusWindow);
+  // A second launch hands its command line to this one and exits.
+  app.on('second-instance', (_event, argv) => {
+    const command = preciseCommand(argv);
+    if (command && engine) void runPreciseCommand(engine, command);
+    else focusWindow();
+  });
   app.on('window-all-closed', () => app.quit());
 
   // Let the engine release its watchers and write preferences, then leave.
@@ -197,6 +234,14 @@ function start(): void {
       initialMode: initialMode(),
       claudeDir: process.env.RADAR_CLAUDE_DIR || undefined,
     });
+    // A Precise mode command with no window open: do it, say so, and leave.
+    const command = preciseCommand(process.argv);
+    if (command) {
+      await runPreciseCommand(engine, command);
+      engine = null;
+      app.exit(0);
+      return;
+    }
     registerIpc(engine, () => win, (url) => isInside(PAGE_ROOT, url));
     createWindow();
     await engine.start();
